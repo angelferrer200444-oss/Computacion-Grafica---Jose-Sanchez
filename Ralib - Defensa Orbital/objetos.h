@@ -73,6 +73,8 @@ public:
     }
 
     float GetZ() const { return z; }
+    Vector2 GetPosicion() const { return posicion; }
+    float GetRadio() const { return radio; }
 
     void Actualizar() {
         posicion.x = static_cast<float>(GetMouseX());
@@ -231,19 +233,10 @@ private:
     float z;
     Rectangle destino;
     Texture2D textura;
+    Color colorBase;
+    bool enContacto;
 
-public:
-    EstacionCentral(float ladoPx = 140.0f, float profundidadZ = 10.0f, Color col = GOLD) {
-        lado = ladoPx;
-        z = profundidadZ;
-
-        destino = {
-            (static_cast<float>(ANCHO) - lado) * 0.5f,
-            (static_cast<float>(ALTO) - lado) * 0.5f,
-            lado,
-            lado
-        };
-
+    Texture2D crearTextura(Color col) const {
         int w = static_cast<int>(lado) + 4;
         int h = static_cast<int>(lado) + 4;
         Image img = GenImageColor(w, h, BLANK);
@@ -271,13 +264,40 @@ public:
             }
         }
 
-        textura = LoadTextureFromImage(img);
-        SetTextureFilter(textura, TEXTURE_FILTER_BILINEAR);
+        Texture2D nuevaTextura = LoadTextureFromImage(img);
+        SetTextureFilter(nuevaTextura, TEXTURE_FILTER_BILINEAR);
         UnloadImage(img);
+        return nuevaTextura;
+    }
+
+public:
+    EstacionCentral(float ladoPx = 140.0f, float profundidadZ = 10.0f, Color col = GOLD) {
+        lado = ladoPx;
+        z = profundidadZ;
+        colorBase = col;
+        enContacto = false;
+
+        destino = {
+            (static_cast<float>(ANCHO) - lado) * 0.5f,
+            (static_cast<float>(ALTO) - lado) * 0.5f,
+            lado,
+            lado
+        };
+        textura = crearTextura(colorBase);
     }
 
     ~EstacionCentral() {
         if (textura.id > 0) UnloadTexture(textura);
+    }
+
+    Rectangle GetLimites() const { return destino; }
+
+    void EstablecerContacto(bool contacto) {
+        if (enContacto == contacto) return;
+        enContacto = contacto;
+
+        if (textura.id > 0) UnloadTexture(textura);
+        textura = crearTextura(enContacto ? ORANGE : colorBase);
     }
 
     void Dibujar() const {
@@ -306,11 +326,15 @@ private:
         float velocidad;
         float tamano; 
         float z;      
+        Color color;
+        bool esperandoRespawn;
+        float temporizadorRespawn;
         Texture2D textura;
     };
 
     static constexpr int MAX_ASTEROIDES = 8;
     static constexpr int CANTIDAD_INICIAL = 7;
+    static constexpr float DURACION_IMPACTO = 0.8f;
 
     Asteroide lista[MAX_ASTEROIDES];
     float temporizadorSpawn;
@@ -420,6 +444,9 @@ private:
 
     void reaparecer(Asteroide &a) {
         a.activo = true;
+        a.color = WHITE;
+        a.esperandoRespawn = false;
+        a.temporizadorRespawn = 0.0f;
         a.z = (GetRandomValue(0, 1) == 0) ? 7.0f : 15.0f;
         a.velocidad = static_cast<float>(GetRandomValue(85, 185));
         a.posicion = generarPosicionBorde(a.tamano * 0.5f + 6.0f);
@@ -441,7 +468,7 @@ private:
             a.tamano,
             a.tamano
         };
-        DrawTexturePro(a.textura, origen, destino, { 0.0f, 0.0f }, 0.0f, WHITE);
+        DrawTexturePro(a.textura, origen, destino, { 0.0f, 0.0f }, 0.0f, a.color);
     }
 
 public:
@@ -455,6 +482,9 @@ public:
         for (int i = 0; i < MAX_ASTEROIDES; i++) {
             lista[i].activo = false;
             lista[i].tamano = tamBase;
+            lista[i].color = WHITE;
+            lista[i].esperandoRespawn = false;
+            lista[i].temporizadorRespawn = 0.0f;
             if (i % 2 == 0) {
                 lista[i].tipo = TipoFigura::CUADRADO;
                 lista[i].textura = texCuadrado;
@@ -491,6 +521,14 @@ public:
         for (int i = 0; i < CANTIDAD_INICIAL; i++) {
             if (!lista[i].activo) continue;
 
+            if (lista[i].esperandoRespawn) {
+                lista[i].temporizadorRespawn -= dt;
+                if (lista[i].temporizadorRespawn <= 0.0f) {
+                    reaparecer(lista[i]);
+                }
+                continue;
+            }
+
             lista[i].posicion.x += lista[i].dir.x * lista[i].velocidad * dt;
             lista[i].posicion.y += lista[i].dir.y * lista[i].velocidad * dt;
 
@@ -508,4 +546,6 @@ public:
             }
         }
     }
+
+    friend class SistemaColisiones;
 };

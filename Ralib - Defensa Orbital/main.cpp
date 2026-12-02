@@ -1,5 +1,6 @@
 #include "raylib.h"
 #include "objetos.h"
+#include "colisiones.h"
 
 int main() {
     InitWindow(ANCHO, ALTO, "Defensa Orbital");
@@ -18,6 +19,7 @@ int main() {
         nebulosa.Actualizar(dt);
         asteroide.Actualizar(dt);
         escudo.Actualizar();
+        SistemaColisiones::Actualizar(escudo, estacion, asteroide);
 
         ImageClearBackground(&canvas, BLACK);
         UpdateTexture(textura, canvas.data);
