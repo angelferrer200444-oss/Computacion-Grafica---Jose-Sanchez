@@ -1,5 +1,6 @@
 #pragma once
 
+#include "algoritmo.h"
 #include "raylib.h"
 #include <cfloat>
 #include <math.h>
@@ -102,42 +103,49 @@ private:
         }
     }
 
-    void trazarLinea(Image &canvas, Vector2 inicio, Vector2 fin, float z, Color color) {
-        int x0 = static_cast<int>(lround(inicio.x));
-        int y0 = static_cast<int>(lround(inicio.y));
-        int x1 = static_cast<int>(lround(fin.x));
-        int y1 = static_cast<int>(lround(fin.y));
-        int diferenciaX = x1 - x0;
-        int diferenciaY = y1 - y0;
-        int dx = diferenciaX < 0 ? -diferenciaX : diferenciaX;
-        int sx = x0 < x1 ? 1 : -1;
-        int dy = -(diferenciaY < 0 ? -diferenciaY : diferenciaY);
-        int sy = y0 < y1 ? 1 : -1;
-        int error = dx + dy;
+    void escribirPixelAntialias(Image &canvas, int x, int y, float z,
+                                Color color, float cobertura) {
+        if (x < 0 || x >= canvas.width || y < 0 || y >= canvas.height) return;
+        if (cobertura <= 0.0f) return;
+        if (cobertura > 1.0f) cobertura = 1.0f;
 
-        while (true) {
-            escribirPixel(canvas, x0, y0, z, color);
-            if (x0 == x1 && y0 == y1) break;
-
-            int dobleError = 2 * error;
-            if (dobleError >= dy) {
-                error += dy;
-                x0 += sx;
-            }
-            if (dobleError <= dx) {
-                error += dx;
-                y0 += sy;
-            }
+        pixelesEvaluados++;
+        if (z > DepthBuffer[y][x]) {
+            Color fondo = GetImageColor(canvas, x, y);
+            Color mezclado = {
+                static_cast<unsigned char>(color.r * cobertura + fondo.r * (1.0f - cobertura) + 0.5f),
+                static_cast<unsigned char>(color.g * cobertura + fondo.g * (1.0f - cobertura) + 0.5f),
+                static_cast<unsigned char>(color.b * cobertura + fondo.b * (1.0f - cobertura) + 0.5f),
+                255
+            };
+            ImageDrawPixel(&canvas, x, y, mezclado);
+            DepthBuffer[y][x] = z;
+            pixelesEscritos++;
         }
     }
 
-    void dibujarPoligono(Image &canvas, const PoligonoPendiente &poligono) {
-        if (poligono.conContorno) {
-            trazarContorno(canvas, poligono.vertices, poligono.cantidadVertices,
-                           poligono.z + 0.001f, poligono.color);
+    void trazarLineaWu(Image &canvas, Vector2 inicio, Vector2 fin, float z, Color color) {
+        static Punto puntos[MAX_COLA];
+        int cantidad = 0;
+        lineaWu(inicio.x, inicio.y, fin.x, fin.y, puntos, cantidad);
+
+        for (int i = 0; i < cantidad; i++) {
+            escribirPixelAntialias(canvas,
+                                   static_cast<int>(puntos[i].x),
+                                   static_cast<int>(puntos[i].y),
+                                   z, color, puntos[i].alpha);
         }
+    }
+
+    void rellenarPoligono(Image &canvas, const PoligonoPendiente &poligono) {
         rellenarScanline(canvas, poligono.vertices, poligono.cantidadVertices,
                          poligono.z, poligono.color);
+    }
+
+    void dibujarContorno(Image &canvas, const PoligonoPendiente &poligono) {
+        if (!poligono.conContorno) return;
+        trazarContorno(canvas, poligono.vertices, poligono.cantidadVertices,
+                       poligono.z + 0.001f, WHITE);
     }
 
 public:
@@ -187,7 +195,10 @@ public:
         }
 
         for (NodoPoligono *nodo = primero; nodo != nullptr; nodo = nodo->siguiente) {
-            dibujarPoligono(canvas, nodo->poligono);
+            rellenarPoligono(canvas, nodo->poligono);
+        }
+        for (NodoPoligono *nodo = primero; nodo != nullptr; nodo = nodo->siguiente) {
+            dibujarContorno(canvas, nodo->poligono);
         }
     }
 
@@ -269,7 +280,7 @@ public:
         if (cantidad < 2) return;
 
         for (int i = 0; i < cantidad; i++) {
-            trazarLinea(canvas, vertices[i], vertices[(i + 1) % cantidad], z, color);
+            trazarLineaWu(canvas, vertices[i], vertices[(i + 1) % cantidad], z, color);
         }
     }
 

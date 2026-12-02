@@ -99,7 +99,7 @@ private:
             { nebulosa.x + anchoActual, yCentrada + altoActual },
             { nebulosa.x, yCentrada + altoActual }
         };
-        rasterizador.AgregarPoligono(vertices, 4, nebulosa.z, nebulosa.color, false);
+        rasterizador.AgregarPoligono(vertices, 4, nebulosa.z, nebulosa.color);
     }
 
 public:
