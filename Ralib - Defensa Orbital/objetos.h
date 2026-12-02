@@ -1,18 +1,18 @@
 #pragma once
 
 #include "raylib.h"
-#include "algoritmo.h"
-#include <cmath>
+#include "rasterizador.h"
+#include <math.h>
 
-const int ANCHO = 800;
-const int ALTO = 450;
+const int ANCHO = 1200;
+const int ALTO = 800;
 
 class EscudoOrbital {
 private:
     Vector2 posicion;
     float radio;
     float z;
-    Texture2D textura;
+    Color color;
 
     static constexpr int VERTICES = 24;
 
@@ -21,55 +21,7 @@ public:
         posicion = { static_cast<float>(GetMouseX()), static_cast<float>(GetMouseY()) };
         radio = radioPx;
         z = profundidadZ;
-
-        const int escala = 4;
-        float radioImg = radio * escala;
-        int tamano = static_cast<int>(radioImg * 2.0f) + 6;
-        float centroLocal = tamano * 0.5f;
-
-        Image mascara = GenImageColor(tamano, tamano, BLANK);
-        Image img = GenImageColor(tamano, tamano, BLANK);
-        Color borde = WHITE;
-
-        Vector2 vertices[VERTICES];
-        const float paso = (2.0f * PI) / static_cast<float>(VERTICES);
-
-        for (int i = 0; i < VERTICES; i++) {
-            float angulo = paso * static_cast<float>(i);
-            vertices[i] = {
-                centroLocal + std::cos(angulo) * radioImg,
-                centroLocal + std::sin(angulo) * radioImg
-            };
-        }
-
-        for (int i = 0; i < VERTICES; i++) {
-            Vector2 a = vertices[i];
-            Vector2 b = vertices[(i + 1) % VERTICES];
-            ImageDrawLineEx(&mascara, a, b, 1.0f, borde);
-        }
-
-        static Punto puntos[MAX_COLA];
-        int cantidad = 0;
-        scanlineFill(&mascara, static_cast<int>(centroLocal), static_cast<int>(centroLocal), puntos, cantidad);
-
-        for (int i = 0; i < cantidad; i++) {
-            ImageDrawPixel(&img, static_cast<int>(puntos[i].x), static_cast<int>(puntos[i].y), col);
-        }
-
-        for (int i = 0; i < VERTICES; i++) {
-            Vector2 a = vertices[i];
-            Vector2 b = vertices[(i + 1) % VERTICES];
-            ImageDrawLineEx(&img, a, b, 1.5f, col);
-        }
-
-        textura = LoadTextureFromImage(img);
-        SetTextureFilter(textura, TEXTURE_FILTER_BILINEAR);
-        UnloadImage(img);
-        UnloadImage(mascara);
-    }
-
-    ~EscudoOrbital() {
-        if (textura.id > 0) UnloadTexture(textura);
+        color = col;
     }
 
     float GetZ() const { return z; }
@@ -81,21 +33,17 @@ public:
         posicion.y = static_cast<float>(GetMouseY());
     }
 
-    void Dibujar() const {
-        float diametro = radio * 2.0f;
-        Rectangle destino = {
-            posicion.x - radio,
-            posicion.y - radio,
-            diametro,
-            diametro
-        };
-        Rectangle origen = {
-            0.0f,
-            0.0f,
-            static_cast<float>(textura.width),
-            static_cast<float>(textura.height)
-        };
-        DrawTexturePro(textura, origen, destino, { 0.0f, 0.0f }, 0.0f, WHITE);
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        Vector2 vertices[VERTICES];
+        const float paso = (2.0f * PI) / static_cast<float>(VERTICES);
+        for (int i = 0; i < VERTICES; i++) {
+            float angulo = paso * static_cast<float>(i);
+            vertices[i] = {
+                posicion.x + cos(angulo) * radio,
+                posicion.y + sin(angulo) * radio
+            };
+        }
+        rasterizador.AgregarPoligono(vertices, VERTICES, z, color);
     }
 };
 
@@ -109,43 +57,11 @@ private:
         float dirX;
         float velocidadBase;
         float z;
-        Texture2D textura;
+        Color color;
     };
 
     RectNebulosa izq;
     RectNebulosa der;
-
-    void crearTexturaRectangulo(RectNebulosa &nebulosa, Color borde, Color relleno) {
-        int w = static_cast<int>(nebulosa.anchoBase) + 4;
-        int h = static_cast<int>(nebulosa.altoBase) + 4;
-        Image img = GenImageColor(w, h, BLANK);
-
-        Rectangle rect = { 2.0f, 2.0f, nebulosa.anchoBase, nebulosa.altoBase };
-        ImageDrawRectangleLines(&img, rect, 1, borde);
-
-        int seedX = static_cast<int>(rect.x + rect.width * 0.5f);
-        int seedY = static_cast<int>(rect.y + rect.height * 0.5f);
-
-        static Punto puntos[MAX_COLA];
-        int cantidad = 0;
-        scanlineFill(&img, seedX, seedY, puntos, cantidad);
-
-        for (int i = 0; i < cantidad; i++) {
-            ImageDrawPixel(&img, static_cast<int>(puntos[i].x), static_cast<int>(puntos[i].y), relleno);
-        }
-
-        for (int py = 0; py < h; py++) {
-            for (int px = 0; px < w; px++) {
-                if (ColorIsEqual(GetImageColor(img, px, py), borde)) {
-                    ImageDrawPixel(&img, px, py, BLANK);
-                }
-            }
-        }
-
-        nebulosa.textura = LoadTextureFromImage(img);
-        SetTextureFilter(nebulosa.textura, TEXTURE_FILTER_BILINEAR);
-        UnloadImage(img);
-    }
 
     float factorEscalaZ(float z) const {
         return 4.0f / (z + 2.0f);
@@ -172,43 +88,26 @@ private:
         }
     }
 
-    void dibujarUna(const RectNebulosa &nebulosa) const {
+    void agregarUna(const RectNebulosa &nebulosa, Rasterizador &rasterizador) const {
         float escala = factorEscalaZ(nebulosa.z);
         float anchoActual = nebulosa.anchoBase * escala;
         float altoActual = nebulosa.altoBase * escala;
         float yCentrada = (static_cast<float>(ALTO) - altoActual) * 0.5f;
-
-        Rectangle origen = {
-            0.0f,
-            0.0f,
-            static_cast<float>(nebulosa.textura.width),
-            static_cast<float>(nebulosa.textura.height)
+        Vector2 vertices[4] = {
+            { nebulosa.x, yCentrada },
+            { nebulosa.x + anchoActual, yCentrada },
+            { nebulosa.x + anchoActual, yCentrada + altoActual },
+            { nebulosa.x, yCentrada + altoActual }
         };
-        Rectangle destino = {
-            nebulosa.x,
-            yCentrada,
-            anchoActual,
-            altoActual
-        };
-
-        DrawTexturePro(nebulosa.textura, origen, destino, { 0.0f, 0.0f }, 0.0f, WHITE);
+        rasterizador.AgregarPoligono(vertices, 4, nebulosa.z, nebulosa.color, false);
     }
 
 public:
     Nebulosas(float anchoRect = 170.0f, float altoRect = 260.0f, float velocidad = 120.0f,
               Color colIzq = PURPLE, Color colDer = SKYBLUE) {
-        Color borde = WHITE;
-
-        izq = { 20.0f, 0.0f, anchoRect, altoRect, -1.0f, velocidad, 2.0f, { 0 } };
-        der = { static_cast<float>(ANCHO) - anchoRect - 20.0f, 0.0f, anchoRect, altoRect, 1.0f, velocidad, 5.0f, { 0 } };
-
-        crearTexturaRectangulo(izq, borde, colIzq);
-        crearTexturaRectangulo(der, borde, colDer);
-    }
-
-    ~Nebulosas() {
-        if (izq.textura.id > 0) UnloadTexture(izq.textura);
-        if (der.textura.id > 0) UnloadTexture(der.textura);
+        izq = { 20.0f, 0.0f, anchoRect, altoRect, -1.0f, velocidad, 2.0f, colIzq };
+        der = { static_cast<float>(ANCHO) - anchoRect - 20.0f, 0.0f,
+                anchoRect, altoRect, 1.0f, velocidad, 5.0f, colDer };
     }
 
     void Actualizar(float dt) {
@@ -216,14 +115,9 @@ public:
         actualizarUna(der, dt);
     }
 
-    void Dibujar() const {
-        if (izq.z >= der.z) {
-            dibujarUna(izq);
-            dibujarUna(der);
-        } else {
-            dibujarUna(der);
-            dibujarUna(izq);
-        }
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        agregarUna(izq, rasterizador);
+        agregarUna(der, rasterizador);
     }
 };
 
@@ -232,43 +126,8 @@ private:
     float lado;
     float z;
     Rectangle destino;
-    Texture2D textura;
     Color colorBase;
     bool enContacto;
-
-    Texture2D crearTextura(Color col) const {
-        int w = static_cast<int>(lado) + 4;
-        int h = static_cast<int>(lado) + 4;
-        Image img = GenImageColor(w, h, BLANK);
-        Color borde = WHITE;
-
-        Rectangle rectBase = { 2.0f, 2.0f, lado, lado };
-        ImageDrawRectangleLines(&img, rectBase, 1, borde);
-
-        int seedX = static_cast<int>(rectBase.x + rectBase.width * 0.5f);
-        int seedY = static_cast<int>(rectBase.y + rectBase.height * 0.5f);
-
-        static Punto puntos[MAX_COLA];
-        int cantidad = 0;
-        scanlineFill(&img, seedX, seedY, puntos, cantidad);
-
-        for (int i = 0; i < cantidad; i++) {
-            ImageDrawPixel(&img, static_cast<int>(puntos[i].x), static_cast<int>(puntos[i].y), col);
-        }
-
-        for (int py = 0; py < h; py++) {
-            for (int px = 0; px < w; px++) {
-                if (ColorIsEqual(GetImageColor(img, px, py), borde)) {
-                    ImageDrawPixel(&img, px, py, BLANK);
-                }
-            }
-        }
-
-        Texture2D nuevaTextura = LoadTextureFromImage(img);
-        SetTextureFilter(nuevaTextura, TEXTURE_FILTER_BILINEAR);
-        UnloadImage(img);
-        return nuevaTextura;
-    }
 
 public:
     EstacionCentral(float ladoPx = 140.0f, float profundidadZ = 10.0f, Color col = GOLD) {
@@ -283,11 +142,6 @@ public:
             lado,
             lado
         };
-        textura = crearTextura(colorBase);
-    }
-
-    ~EstacionCentral() {
-        if (textura.id > 0) UnloadTexture(textura);
     }
 
     Rectangle GetLimites() const { return destino; }
@@ -295,19 +149,17 @@ public:
     void EstablecerContacto(bool contacto) {
         if (enContacto == contacto) return;
         enContacto = contacto;
-
-        if (textura.id > 0) UnloadTexture(textura);
-        textura = crearTextura(enContacto ? ORANGE : colorBase);
     }
 
-    void Dibujar() const {
-        Rectangle origen = {
-            0.0f,
-            0.0f,
-            static_cast<float>(textura.width),
-            static_cast<float>(textura.height)
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        Vector2 vertices[4] = {
+            { destino.x, destino.y },
+            { destino.x + destino.width, destino.y },
+            { destino.x + destino.width, destino.y + destino.height },
+            { destino.x, destino.y + destino.height }
         };
-        DrawTexturePro(textura, origen, destino, { 0.0f, 0.0f }, 0.0f, WHITE);
+        rasterizador.AgregarPoligono(
+            vertices, 4, z, enContacto ? ORANGE : colorBase);
     }
 };
 
@@ -329,7 +181,7 @@ private:
         Color color;
         bool esperandoRespawn;
         float temporizadorRespawn;
-        Texture2D textura;
+        bool colisionEstacionRegistrada;
     };
 
     static constexpr int MAX_ASTEROIDES = 8;
@@ -339,82 +191,8 @@ private:
     Asteroide lista[MAX_ASTEROIDES];
     float temporizadorSpawn;
     float intervaloSpawn;
-
-    Texture2D crearTexturaCuadrado(float ladoPx, Color col) {
-        const int escala = 4;
-        float ladoImg = ladoPx * escala;
-        int w = static_cast<int>(ladoImg) + 4;
-        int h = static_cast<int>(ladoImg) + 4;
-
-        Image mascara = GenImageColor(w, h, BLANK);
-        Image img = GenImageColor(w, h, BLANK);
-        Color borde = WHITE;
-
-        Rectangle rect = { 2.0f, 2.0f, ladoImg, ladoImg };
-        ImageDrawRectangleLines(&mascara, rect, 1, borde);
-
-        int seedX = static_cast<int>(rect.x + rect.width * 0.5f);
-        int seedY = static_cast<int>(rect.y + rect.height * 0.5f);
-
-        static Punto puntos[MAX_COLA];
-        int cantidad = 0;
-        scanlineFill(&mascara, seedX, seedY, puntos, cantidad);
-
-        for (int i = 0; i < cantidad; i++) {
-            ImageDrawPixel(&img, static_cast<int>(puntos[i].x), static_cast<int>(puntos[i].y), col);
-        }
-
-        ImageDrawRectangleLines(&img, rect, 1, col);
-
-        Texture2D tex = LoadTextureFromImage(img);
-        SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
-        UnloadImage(img);
-        UnloadImage(mascara);
-        return tex;
-    }
-
-    Texture2D crearTexturaCirculo(float diametroPx, Color col) {
-        const int escala = 4;
-        float radioImg = (diametroPx * 0.5f) * escala;
-        int tam = static_cast<int>(radioImg * 2.0f) + 6;
-        float centro = tam * 0.5f;
-
-        Image mascara = GenImageColor(tam, tam, BLANK);
-        Image img = GenImageColor(tam, tam, BLANK);
-        Color borde = WHITE;
-
-        const int segmentos = 24;
-        const float paso = (2.0f * PI) / static_cast<float>(segmentos);
-        for (int i = 0; i < segmentos; i++) {
-            float a1 = paso * static_cast<float>(i);
-            float a2 = paso * static_cast<float>(i + 1);
-            Vector2 p1 = { centro + std::cos(a1) * radioImg, centro + std::sin(a1) * radioImg };
-            Vector2 p2 = { centro + std::cos(a2) * radioImg, centro + std::sin(a2) * radioImg };
-            ImageDrawLineEx(&mascara, p1, p2, 1.0f, borde);
-        }
-
-        static Punto puntos[MAX_COLA];
-        int cantidad = 0;
-        scanlineFill(&mascara, static_cast<int>(centro), static_cast<int>(centro), puntos, cantidad);
-
-        for (int i = 0; i < cantidad; i++) {
-            ImageDrawPixel(&img, static_cast<int>(puntos[i].x), static_cast<int>(puntos[i].y), col);
-        }
-
-        for (int i = 0; i < segmentos; i++) {
-            float a1 = paso * static_cast<float>(i);
-            float a2 = paso * static_cast<float>(i + 1);
-            Vector2 p1 = { centro + std::cos(a1) * radioImg, centro + std::sin(a1) * radioImg };
-            Vector2 p2 = { centro + std::cos(a2) * radioImg, centro + std::sin(a2) * radioImg };
-            ImageDrawLineEx(&img, p1, p2, 1.5f, col);
-        }
-
-        Texture2D tex = LoadTextureFromImage(img);
-        SetTextureFilter(tex, TEXTURE_FILTER_BILINEAR);
-        UnloadImage(img);
-        UnloadImage(mascara);
-        return tex;
-    }
+    int destruidosPorEscudo;
+    int colisionesEstacion;
 
     Vector2 generarPosicionBorde(float margen) const {
         int borde = GetRandomValue(0, 3); 
@@ -430,13 +208,12 @@ private:
     }
 
     Vector2 calcularDireccionHaciaCentro(Vector2 origen) const {
-        // Punto aleatorio dentro de la zona central de la pantalla
         float cx = ANCHO * 0.5f + static_cast<float>(GetRandomValue(-90, 90));
         float cy = ALTO * 0.5f + static_cast<float>(GetRandomValue(-70, 70));
 
         float dx = cx - origen.x;
         float dy = cy - origen.y;
-        float mag = std::sqrt(dx * dx + dy * dy);
+        float mag = sqrt(dx * dx + dy * dy);
         if (mag < 0.0001f) return { 1.0f, 0.0f };
 
         return { dx / mag, dy / mag };
@@ -447,37 +224,56 @@ private:
         a.color = WHITE;
         a.esperandoRespawn = false;
         a.temporizadorRespawn = 0.0f;
+        a.colisionEstacionRegistrada = false;
         a.z = (GetRandomValue(0, 1) == 0) ? 7.0f : 15.0f;
         a.velocidad = static_cast<float>(GetRandomValue(85, 185));
         a.posicion = generarPosicionBorde(a.tamano * 0.5f + 6.0f);
         a.dir = calcularDireccionHaciaCentro(a.posicion);
     }
 
-    void dibujarUno(const Asteroide &a) const {
+    void agregarUno(const Asteroide &a, Rasterizador &rasterizador) const {
         if (!a.activo) return;
 
-        Rectangle origen = {
-            0.0f,
-            0.0f,
-            static_cast<float>(a.textura.width),
-            static_cast<float>(a.textura.height)
+        Color colorBase = a.tipo == TipoFigura::CUADRADO ? GRAY : LIGHTGRAY;
+        Color color = {
+            static_cast<unsigned char>(colorBase.r * a.color.r / 255),
+            static_cast<unsigned char>(colorBase.g * a.color.g / 255),
+            static_cast<unsigned char>(colorBase.b * a.color.b / 255),
+            static_cast<unsigned char>(colorBase.a * a.color.a / 255)
         };
-        Rectangle destino = {
-            a.posicion.x - a.tamano * 0.5f,
-            a.posicion.y - a.tamano * 0.5f,
-            a.tamano,
-            a.tamano
-        };
-        DrawTexturePro(a.textura, origen, destino, { 0.0f, 0.0f }, 0.0f, a.color);
+
+        if (a.tipo == TipoFigura::CUADRADO) {
+            float mitad = a.tamano * 0.5f;
+            Vector2 vertices[4] = {
+                { a.posicion.x - mitad, a.posicion.y - mitad },
+                { a.posicion.x + mitad, a.posicion.y - mitad },
+                { a.posicion.x + mitad, a.posicion.y + mitad },
+                { a.posicion.x - mitad, a.posicion.y + mitad }
+            };
+            rasterizador.AgregarPoligono(vertices, 4, a.z, color);
+            return;
+        }
+
+        const int segmentos = 24;
+        Vector2 vertices[segmentos];
+        float radio = a.tamano * 0.5f;
+        float paso = (2.0f * PI) / segmentos;
+        for (int i = 0; i < segmentos; i++) {
+            float angulo = paso * i;
+            vertices[i] = {
+                a.posicion.x + cos(angulo) * radio,
+                a.posicion.y + sin(angulo) * radio
+            };
+        }
+        rasterizador.AgregarPoligono(vertices, segmentos, a.z, color);
     }
 
 public:
     Asteroides(float tamBase = 28.0f, float intervaloSeg = 1.2f) {
         temporizadorSpawn = 0.0f;
         intervaloSpawn = intervaloSeg;
-
-        Texture2D texCuadrado = crearTexturaCuadrado(tamBase, GRAY);
-        Texture2D texCirculo = crearTexturaCirculo(tamBase, LIGHTGRAY);
+        destruidosPorEscudo = 0;
+        colisionesEstacion = 0;
 
         for (int i = 0; i < MAX_ASTEROIDES; i++) {
             lista[i].activo = false;
@@ -485,12 +281,11 @@ public:
             lista[i].color = WHITE;
             lista[i].esperandoRespawn = false;
             lista[i].temporizadorRespawn = 0.0f;
+            lista[i].colisionEstacionRegistrada = false;
             if (i % 2 == 0) {
                 lista[i].tipo = TipoFigura::CUADRADO;
-                lista[i].textura = texCuadrado;
             } else {
                 lista[i].tipo = TipoFigura::CIRCULO;
-                lista[i].textura = texCirculo;
             }
         }
 
@@ -499,11 +294,8 @@ public:
         }
     }
 
-    ~Asteroides() {
-        // Evitar doble descarga: los pares comparten textura
-        if (lista[0].textura.id > 0) UnloadTexture(lista[0].textura);
-        if (lista[1].textura.id > 0) UnloadTexture(lista[1].textura);
-    }
+    int GetDestruidosPorEscudo() const { return destruidosPorEscudo; }
+    int GetColisionesEstacion() const { return colisionesEstacion; }
 
     void Actualizar(float dt) {
         temporizadorSpawn += dt;
@@ -539,11 +331,9 @@ public:
         }
     }
 
-    void DibujarPorProfundidad(float zMin, float zMax) const {
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
         for (int i = 0; i < CANTIDAD_INICIAL; i++) {
-            if (lista[i].activo && lista[i].z >= zMin && lista[i].z <= zMax) {
-                dibujarUno(lista[i]);
-            }
+            agregarUno(lista[i], rasterizador);
         }
     }
 

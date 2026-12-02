@@ -74,15 +74,22 @@ public:
                 asteroide.color = RED;
                 asteroide.esperandoRespawn = true;
                 asteroide.temporizadorRespawn = Asteroides::DURACION_IMPACTO;
+                asteroides.destruidosPorEscudo++;
             }
         }
 
         bool hayContacto = false;
         for (int i = 0; i < Asteroides::MAX_ASTEROIDES; i++) {
-            const Asteroides::Asteroide &asteroide = asteroides.lista[i];
-            if (asteroide.activo && colisionaConEstacion(estacion, asteroide)) {
+            Asteroides::Asteroide &asteroide = asteroides.lista[i];
+            bool colision = asteroide.activo && colisionaConEstacion(estacion, asteroide);
+            if (colision) {
                 hayContacto = true;
-                break;
+                if (!asteroide.colisionEstacionRegistrada) {
+                    asteroides.colisionesEstacion++;
+                    asteroide.colisionEstacionRegistrada = true;
+                }
+            } else {
+                asteroide.colisionEstacionRegistrada = false;
             }
         }
 
