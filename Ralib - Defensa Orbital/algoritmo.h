@@ -11,7 +11,7 @@ struct Punto {
     float alpha;
 };
 
-inline void agregarPunto(Punto puntos[], int &cantidad, float x, float y, float alpha)
+void agregarPunto(Punto puntos[], int &cantidad, float x, float y, float alpha)
 {
     if (cantidad >= MAX_COLA) return;
 
@@ -21,28 +21,27 @@ inline void agregarPunto(Punto puntos[], int &cantidad, float x, float y, float 
     cantidad++;
 }
 
-inline int parteEntera(float x)
+int parteEntera(float x)
 {
     return static_cast<int>(floor(static_cast<double>(x)));
 }
 
-inline float parteFraccionaria(float x)
+float parteFraccionaria(float x)
 {
     return x - parteEntera(x);
 }
 
-inline float parteFraccionariaInversa(float x)
+float parteFraccionariaInversa(float x)
 {
     return 1.0f - parteFraccionaria(x);
 }
 
-inline int redondear(float x)
+int redondear(float x)
 {
     return static_cast<int>(floor(static_cast<double>(x + 0.5f)));
 }
 
-inline void lineaWu(float x1, float y1, float x2, float y2,
-                    Punto puntos[], int &cantidad)
+void lineaWu(float x1, float y1, float x2, float y2, Punto puntos[], int &cantidad)
 {
     cantidad = 0;
     bool empinada = false;
@@ -79,15 +78,11 @@ inline void lineaWu(float x1, float y1, float x2, float y2,
     float alpha2 = parteFraccionaria(yend) * xgap;
 
     if (empinada) {
-        agregarPunto(puntos, cantidad, static_cast<float>(ypxl1),
-                     static_cast<float>(xpxl1), alpha1);
-        agregarPunto(puntos, cantidad, static_cast<float>(ypxl1 + 1),
-                     static_cast<float>(xpxl1), alpha2);
+        agregarPunto(puntos, cantidad, static_cast<float>(ypxl1), static_cast<float>(xpxl1), alpha1);
+        agregarPunto(puntos, cantidad, static_cast<float>(ypxl1 + 1), static_cast<float>(xpxl1), alpha2);
     } else {
-        agregarPunto(puntos, cantidad, static_cast<float>(xpxl1),
-                     static_cast<float>(ypxl1), alpha1);
-        agregarPunto(puntos, cantidad, static_cast<float>(xpxl1),
-                     static_cast<float>(ypxl1 + 1), alpha2);
+        agregarPunto(puntos, cantidad, static_cast<float>(xpxl1), static_cast<float>(ypxl1), alpha1);
+        agregarPunto(puntos, cantidad, static_cast<float>(xpxl1), static_cast<float>(ypxl1 + 1), alpha2);
     }
 
     float intery = yend + gradient;
@@ -105,33 +100,25 @@ inline void lineaWu(float x1, float y1, float x2, float y2,
         float alpha6 = parteFraccionaria(intery);
 
         if (empinada) {
-            agregarPunto(puntos, cantidad, static_cast<float>(y),
-                         static_cast<float>(x), alpha5);
-            agregarPunto(puntos, cantidad, static_cast<float>(y + 1),
-                         static_cast<float>(x), alpha6);
+            agregarPunto(puntos, cantidad, static_cast<float>(y), static_cast<float>(x), alpha5);
+            agregarPunto(puntos, cantidad, static_cast<float>(y + 1), static_cast<float>(x), alpha6);
         } else {
-            agregarPunto(puntos, cantidad, static_cast<float>(x),
-                         static_cast<float>(y), alpha5);
-            agregarPunto(puntos, cantidad, static_cast<float>(x),
-                         static_cast<float>(y + 1), alpha6);
+            agregarPunto(puntos, cantidad, static_cast<float>(x), static_cast<float>(y), alpha5);
+            agregarPunto(puntos, cantidad, static_cast<float>(x), static_cast<float>(y + 1), alpha6);
         }
         intery += gradient;
     }
 
     if (empinada) {
-        agregarPunto(puntos, cantidad, static_cast<float>(ypxl2),
-                     static_cast<float>(xpxl2), alpha3);
-        agregarPunto(puntos, cantidad, static_cast<float>(ypxl2 + 1),
-                     static_cast<float>(xpxl2), alpha4);
+        agregarPunto(puntos, cantidad, static_cast<float>(ypxl2), static_cast<float>(xpxl2), alpha3);
+        agregarPunto(puntos, cantidad, static_cast<float>(ypxl2 + 1), static_cast<float>(xpxl2), alpha4);
     } else {
-        agregarPunto(puntos, cantidad, static_cast<float>(xpxl2),
-                     static_cast<float>(ypxl2), alpha3);
-        agregarPunto(puntos, cantidad, static_cast<float>(xpxl2),
-                     static_cast<float>(ypxl2 + 1), alpha4);
+        agregarPunto(puntos, cantidad, static_cast<float>(xpxl2), static_cast<float>(ypxl2), alpha3);
+        agregarPunto(puntos, cantidad, static_cast<float>(xpxl2), static_cast<float>(ypxl2 + 1), alpha4);
     }
 }
 
-inline void scanlineFill(Image *imagen, int xInicial, int yInicial, Punto puntos[], int &cantidad)
+void scanlineFill(Image *imagen, int xInicial, int yInicial, Punto puntos[], int &cantidad)
 {
     cantidad = 0;
 

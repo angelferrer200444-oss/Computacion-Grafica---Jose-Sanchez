@@ -4,8 +4,8 @@
 #include "rasterizador.h"
 #include <math.h>
 
-const int ANCHO = 1200;
-const int ALTO = 800;
+const int ANCHO = 800;
+const int ALTO = 600;
 
 class EscudoOrbital {
 private:

@@ -21,8 +21,7 @@ private:
         Color color;
         bool conContorno;
 
-        PoligonoPendiente(const Vector2 origen[], int cantidad, float profundidad,
-                          Color colorPoligono, bool contorno)
+        PoligonoPendiente(const Vector2 origen[], int cantidad, float profundidad, Color colorPoligono, bool contorno)
             : vertices(new Vector2[cantidad]),
               cantidadVertices(cantidad),
               z(profundidad),
@@ -41,9 +40,7 @@ private:
         PoligonoPendiente &operator=(const PoligonoPendiente &) = delete;
     };
 
-    struct NodoPoligono {
-        PoligonoPendiente poligono;
-        NodoPoligono *siguiente;
+    struct NodoPoligono { PoligonoPendiente poligono; NodoPoligono *siguiente;
 
         NodoPoligono(const Vector2 vertices[], int cantidad, float z, Color color,
                      bool conContorno)
@@ -51,7 +48,7 @@ private:
               siguiente(nullptr) {}
     };
 
-    std::vector<std::vector<float>> DepthBuffer;
+    std::vector<std::vector<float>> DepthBuffer;  // Me quise acercar al enunciado
     NodoPoligono *primero;
     NodoPoligono *ultimo;
     ModoOrdenamiento modoOrdenamiento;
@@ -175,8 +172,7 @@ public:
         pixelesEscritos = 0;
     }
 
-    void AgregarPoligono(const Vector2 vertices[], int cantidad, float z,
-                         Color color, bool conContorno = true) {
+    void AgregarPoligono(const Vector2 vertices[], int cantidad, float z, Color color, bool conContorno = true) {
         if (cantidad < 3) return;
         NodoPoligono *nuevo = new NodoPoligono(vertices, cantidad, z, color, conContorno);
         if (ultimo == nullptr) {
@@ -225,8 +221,17 @@ public:
         return "Desconocido";
     }
 
-    void rellenarScanline(Image &canvas, const Vector2 vertices[], int cantidad,
-                          float z, Color color) {
+    Color GetColorModoOrdenamiento() const {
+        switch (modoOrdenamiento) {
+            case ModoOrdenamiento::BACK_TO_FRONT: return VIOLET;
+            case ModoOrdenamiento::SIN_ORDENAR: return GOLD;
+            case ModoOrdenamiento::FRONT_TO_BACK: return SKYBLUE;
+        }
+        return WHITE;
+    }
+
+    void rellenarScanline(Image &canvas, const Vector2 vertices[], int cantidad, float z, Color color)
+    {
         if (cantidad < 3) return;
 
         float minimoY = vertices[0].y;
