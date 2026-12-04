@@ -1,5 +1,3 @@
-#pragma once
-
 #include "objetos.h"
 
 class SistemaColisiones {

@@ -1,5 +1,3 @@
-#pragma once
-
 #include "raylib.h"
 #include "rasterizador.h"
 #include <math.h>

@@ -1,5 +1,4 @@
 #include "raylib.h"
-#include "objetos.h"
 #include "colisiones.h"
 
 int main() {
