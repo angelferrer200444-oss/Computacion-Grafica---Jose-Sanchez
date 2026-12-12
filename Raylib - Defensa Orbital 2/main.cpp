@@ -1,0 +1,150 @@
+#include "raylib.h"
+#include "colisiones.h"
+
+int main() {
+    InitWindow(ANCHO, ALTO, "STAR WARS - DEFENSA ORBITAL 2");
+    SetTargetFPS(60);
+
+    Font fuenteDerrota = LoadFontEx("sprites/tipografia/Starjedi.ttf", 64, nullptr, 0);
+    if (fuenteDerrota.texture.id == 0) {
+        fuenteDerrota = LoadFontEx(
+            TextFormat("%ssprites/tipografia/Starjedi.ttf", GetApplicationDirectory()), 64, nullptr, 0);
+    }
+    bool fuenteDerrotaCargada = fuenteDerrota.texture.id != 0;
+    if (!fuenteDerrotaCargada) {
+        TraceLog(LOG_ERROR, "No se pudo cargar sprites/tipografia/Starjedi.ttf");
+        fuenteDerrota = GetFontDefault();
+    }
+
+    Image canvas = GenImageColor(ANCHO, ALTO, BLACK);
+    Texture2D textura = LoadTextureFromImage(canvas);
+    Rasterizador rasterizador(ANCHO, ALTO);
+
+    while (!WindowShouldClose()) {
+        FondoEndor fondo;
+        Nebulosas nebulosa;
+        EstacionCentral estacion;
+        BarraDeVida barraDeVida;
+        EscudoOrbital escudo;
+        Proyectiles proyectiles;
+        Asteroides asteroide;
+        bool reiniciarPartida = false;
+
+        while (!WindowShouldClose() && !reiniciarPartida) {
+            bool victoria =
+                asteroide.GetDestruidosPorEscudo() +
+                asteroide.GetDestruidosPorProyectil() >= 50;
+            bool derrota = barraDeVida.EstaDerrotado() && !victoria;
+            bool partidaTerminada = victoria || derrota;
+
+            if (partidaTerminada && IsKeyPressed(KEY_R)) {
+                reiniciarPartida = true;
+                continue;
+            }
+
+            if (!partidaTerminada) {
+                if (IsKeyPressed(KEY_O)) {
+                    rasterizador.CiclarModoOrdenamiento();
+                }
+
+                float dt = GetFrameTime();
+                nebulosa.Actualizar(dt);
+                asteroide.Actualizar(dt);
+                escudo.Actualizar(dt);
+                proyectiles.Actualizar(dt);
+                if (IsKeyPressed(KEY_SPACE)) {
+                    proyectiles.Disparar(escudo);
+                }
+                SistemaColisiones::Actualizar(
+                    escudo, estacion, proyectiles, asteroide, barraDeVida);
+            }
+
+            victoria =
+                asteroide.GetDestruidosPorEscudo() +
+                asteroide.GetDestruidosPorProyectil() >= 50;
+            derrota = barraDeVida.EstaDerrotado() && !victoria;
+            partidaTerminada = victoria || derrota;
+
+            ImageClearBackground(&canvas, BLACK);
+            rasterizador.IniciarFrame();
+            fondo.AgregarPoligonos(rasterizador);
+            nebulosa.AgregarPoligonos(rasterizador);
+            asteroide.AgregarPoligonos(rasterizador);
+            estacion.AgregarPoligonos(rasterizador);
+            escudo.AgregarPoligonos(rasterizador);
+            proyectiles.AgregarPoligonos(rasterizador);
+            barraDeVida.AgregarPoligonos(rasterizador);
+            rasterizador.Procesar(canvas);
+            UpdateTexture(textura, canvas.data);
+
+            int pixelesEvaluados = rasterizador.GetPixelesEvaluados();
+            float ahorroEscritura = pixelesEvaluados > 0
+                ? (1.0f - static_cast<float>(rasterizador.GetPixelesEscritos()) / pixelesEvaluados) * 100.0f
+                : 0.0f;
+
+            BeginDrawing();
+            DrawTexture(textura, 0, 0, WHITE);
+            DrawText(TextFormat("Droides destruidos por el speeder: %d", asteroide.GetDestruidosPorEscudo()), 10, 10, 20, GOLD);
+            DrawText(TextFormat("Droides destruidos por proyectiles: %d", asteroide.GetDestruidosPorProyectil()), 10, 34, 20, SKYBLUE);
+            DrawText(TextFormat("Colisiones con la estacion central: %d", asteroide.GetColisionesEstacion()), 10, 58, 20, ORANGE);
+            DrawText(TextFormat("Pixeles evaluados: %d", rasterizador.GetPixelesEvaluados()), 10, 82, 20, SKYBLUE);
+            DrawText(TextFormat("Pixeles escritos: %d", rasterizador.GetPixelesEscritos()), 10, 106, 20, LIME);
+            DrawText(TextFormat("Orden: %s ", rasterizador.GetNombreModoOrdenamiento()), 10, 130, 20, rasterizador.GetColorModoOrdenamiento());
+            DrawText(TextFormat("Ahorro de escritura: %.1f%%", ahorroEscritura), 10, 154, 20, PINK);
+            if (partidaTerminada) {
+                DrawRectangle(0, 0, ANCHO, ALTO, Fade(BLACK, 0.7f));
+                const char *mensaje = victoria ? "victoria" : "DERRoTA";
+                const char *simbolo = victoria ? "$" : "#";
+                if (fuenteDerrotaCargada) {
+                    float tamanoTitulo = 96.0f;
+                    float tamanoSimbolo = 128.0f;
+                    Vector2 medidaTitulo = MeasureTextEx(fuenteDerrota, mensaje, tamanoTitulo, 2.0f);
+                    Vector2 medidaSimbolo = MeasureTextEx(fuenteDerrota, simbolo, tamanoSimbolo, 2.0f);
+                    float anchoMaximo = ANCHO - 80.0f;
+
+                    if (medidaTitulo.x > anchoMaximo) {
+                        tamanoTitulo *= anchoMaximo / medidaTitulo.x;
+                        medidaTitulo = MeasureTextEx(
+                            fuenteDerrota, mensaje, tamanoTitulo, 2.0f);
+                    }
+                    if (medidaSimbolo.x > anchoMaximo) {
+                        tamanoSimbolo *= anchoMaximo / medidaSimbolo.x;
+                        medidaSimbolo = MeasureTextEx(fuenteDerrota, simbolo, tamanoSimbolo, 2.0f);
+                    }
+
+                    float espacio = 12.0f;
+                    float altoTotal = medidaTitulo.y + espacio + medidaSimbolo.y;
+                    float inicioY = (ALTO - altoTotal) * 0.5f;
+
+                    DrawTextEx(fuenteDerrota, mensaje, { (ANCHO - medidaTitulo.x) * 0.5f, inicioY },tamanoTitulo, 2.0f, YELLOW);
+                    DrawTextEx(fuenteDerrota, simbolo, { (ANCHO - medidaSimbolo.x) * 0.5f, inicioY + medidaTitulo.y + espacio }, tamanoSimbolo, 2.0f, YELLOW);
+                
+                } else {
+                    int tamanoTitulo = 96;
+                    int tamanoSimbolo = 128;
+                    int anchoTitulo = MeasureText(mensaje, tamanoTitulo);
+                    int anchoSimbolo = MeasureText(simbolo, tamanoSimbolo);
+                    int espacio = 12;
+                    int altoTotal = tamanoTitulo + espacio + tamanoSimbolo;
+                    int inicioY = (ALTO - altoTotal) / 2;
+                    DrawText(mensaje, (ANCHO - anchoTitulo) / 2, inicioY, tamanoTitulo, YELLOW);
+                    DrawText(simbolo, (ANCHO - anchoSimbolo) / 2, inicioY + tamanoTitulo + espacio, tamanoSimbolo, YELLOW);
+                }
+                const char *mensajeReintentar = "Presiona R para volver a intentar";
+                int tamanoReintentar = 20;
+                int anchoReintentar = MeasureText(mensajeReintentar, tamanoReintentar);
+                DrawText(mensajeReintentar, (ANCHO - anchoReintentar) / 2, ALTO - 42, tamanoReintentar, RAYWHITE);
+            }
+            EndDrawing();
+        }
+    }
+
+    if (fuenteDerrotaCargada) {
+        UnloadFont(fuenteDerrota);
+    }
+    UnloadTexture(textura);
+    UnloadImage(canvas);
+    CloseWindow();
+
+    return 0;
+}

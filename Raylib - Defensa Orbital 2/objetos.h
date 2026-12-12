@@ -1,0 +1,1049 @@
+#include "raylib.h"
+#include "rasterizador.h"
+#include <math.h>
+
+const int ANCHO = 800;
+const int ALTO = 600;
+
+struct Matriz3x3 {
+    float m[3][3];
+
+    static Matriz3x3 Traslacion(float tx, float ty) {
+        return {{
+            { 1.0f, 0.0f, tx },
+            { 0.0f, 1.0f, ty },
+            { 0.0f, 0.0f, 1.0f }
+        }};
+    }
+
+    static Matriz3x3 Rotacion(float rad) {
+        float c = cosf(rad);
+        float s = sinf(rad);
+        return {{
+            {    c,   -s, 0.0f },
+            {    s,    c, 0.0f },
+            { 0.0f, 0.0f, 1.0f }
+        }};
+    }
+
+    static Matriz3x3 Escalado(float sx, float sy) {
+        return {{
+            {   sx, 0.0f, 0.0f },
+            { 0.0f,   sy, 0.0f },
+            { 0.0f, 0.0f, 1.0f }
+        }};
+    }
+
+    static Matriz3x3 Multiplicar(const Matriz3x3 &a, const Matriz3x3 &b) {
+        Matriz3x3 res{};
+        for (int i = 0; i < 3; i++) {
+            for (int j = 0; j < 3; j++) {
+                res.m[i][j] = a.m[i][0] * b.m[0][j] +
+                              a.m[i][1] * b.m[1][j] +
+                              a.m[i][2] * b.m[2][j];
+            }
+        }
+        return res;
+    }
+
+    Vector2 TransformarPunto(Vector2 p) const {
+        return {
+            m[0][0] * p.x + m[0][1] * p.y + m[0][2],
+            m[1][0] * p.x + m[1][1] * p.y + m[1][2]
+        };
+    }
+};
+
+class FondoEndor {
+private:
+    Image textura;
+
+public:
+    FondoEndor() {
+        textura = {};
+        textura = LoadImage("sprites/Endor.png");
+        if (textura.data == nullptr) {
+            textura = LoadImage(TextFormat("%ssprites/Endor.png", GetApplicationDirectory()));
+        }
+        if (textura.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar sprites/Endor.png");
+            return;
+        }
+    }
+
+    ~FondoEndor() {
+        if (textura.data != nullptr) {
+            UnloadImage(textura);
+        }
+    }
+
+    FondoEndor(const FondoEndor &) = delete;
+    FondoEndor &operator=(const FondoEndor &) = delete;
+
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        if (textura.data == nullptr) return;
+
+        static constexpr Vector2 GEOMETRIA_BASE[4] = {
+            { -0.5f, -0.5f },
+            {  0.5f, -0.5f },
+            {  0.5f,  0.5f },
+            { -0.5f,  0.5f }
+        };
+
+        float proporcionImagen = static_cast<float>(textura.width) / textura.height;
+        float proporcionPantalla = static_cast<float>(ANCHO) / ALTO;
+        float uMin = 0.0f;
+        float uMax = 1.0f;
+        float vMin = 0.0f;
+        float vMax = 1.0f;
+
+        if (proporcionImagen > proporcionPantalla) {
+            float proporcionVisible = proporcionPantalla / proporcionImagen;
+            uMin = (1.0f - proporcionVisible) * 0.5f;
+            uMax = 1.0f - uMin;
+        } else if (proporcionImagen < proporcionPantalla) {
+            float proporcionVisible = proporcionImagen / proporcionPantalla;
+            vMin = (1.0f - proporcionVisible) * 0.5f;
+            vMax = 1.0f - vMin;
+        }
+
+        Vector2 uvs[4] = {
+            { uMin, vMin },
+            { uMax, vMin },
+            { uMax, vMax },
+            { uMin, vMax }
+        };
+
+        Matriz3x3 T = Matriz3x3::Traslacion(ANCHO * 0.5f, ALTO * 0.5f);
+        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
+        Matriz3x3 S = Matriz3x3::Escalado(
+            static_cast<float>(ANCHO), static_cast<float>(ALTO));
+        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+
+        Vector2 vertices[4];
+        for (int i = 0; i < 4; i++) {
+            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
+        }
+
+        rasterizador.AgregarPoligono(vertices, uvs, 4, 0.0f, &textura, WHITE, false);
+    }
+};
+
+class EscudoOrbital {
+private:
+    Vector2 centroOrbita;
+    float radioOrbita;
+    float theta;
+    float velocidadAngular;
+    Vector2 posicion;
+    Vector2 escala;
+    float rotacion;
+    float radio;
+    float z;
+    Color color;
+
+    static constexpr int VERTICES = 4;
+    static constexpr int NUM_FRAMES = 3;
+    static constexpr float ANCHO_FRAME = 30.0f;
+    static constexpr float ALTO_FRAME = 24.0f;
+    static constexpr float DURACION_FRAME = 0.10f;
+    static constexpr float OFFSET_ANGULO_SPRITE = 0.65f;
+
+    Image frames[NUM_FRAMES];
+    int frameActual;
+    float temporizadorAnimacion;
+
+    void actualizarPosicionYRotacion() {
+        posicion.x = centroOrbita.x + cosf(theta) * radioOrbita;
+        posicion.y = centroOrbita.y + sinf(theta) * radioOrbita;
+        rotacion = theta + OFFSET_ANGULO_SPRITE;
+    }
+
+    void cargarSprites() {
+        for (int i = 0; i < NUM_FRAMES; i++) {
+            frames[i] = {};
+        }
+
+        Image hoja = LoadImage("sprites/Princess Leia.png");
+        if (hoja.data == nullptr) {
+            hoja = LoadImage(TextFormat("%ssprites/Princess Leia.png", GetApplicationDirectory()));
+        }
+        if (hoja.data == nullptr) return;
+
+        ImageFormat(&hoja, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        Color fondo = GetImageColor(hoja, 0, 0);
+        ImageColorReplace(&hoja, fondo, BLANK);
+
+        static constexpr Rectangle RECORTES[NUM_FRAMES] = {
+            {  0.0f, 28.0f, ANCHO_FRAME, ALTO_FRAME },
+            { 31.0f, 28.0f, ANCHO_FRAME, ALTO_FRAME },
+            { 61.0f, 28.0f, ANCHO_FRAME, ALTO_FRAME }
+        };
+        for (int i = 0; i < NUM_FRAMES; i++) {
+            frames[i] = ImageFromImage(hoja, RECORTES[i]);
+        }
+        UnloadImage(hoja);
+    }
+
+public:
+    EscudoOrbital(float radioPx = 45.0f, float profundidadZ = 20.0f, Color col = WHITE, float distanciaOrbita = 160.0f, float velAngular = 2.8f) {
+        centroOrbita = { static_cast<float>(ANCHO) * 0.5f, static_cast<float>(ALTO) * 0.5f };
+        radioOrbita = distanciaOrbita;
+        theta = -PI * 0.5f;
+        velocidadAngular = velAngular;
+
+        float factor = (radioPx * 2.0f) / ANCHO_FRAME;
+        escala = { ANCHO_FRAME * factor, ALTO_FRAME * factor };
+        radio = radioPx;
+        z = profundidadZ;
+        color = col;
+        frameActual = 0;
+        temporizadorAnimacion = 0.0f;
+        actualizarPosicionYRotacion();
+        cargarSprites();
+    }
+
+    ~EscudoOrbital() {
+        for (int i = 0; i < NUM_FRAMES; i++) {
+            if (frames[i].data != nullptr) {
+                UnloadImage(frames[i]);
+            }
+        }
+    }
+
+    EscudoOrbital(const EscudoOrbital &) = delete;
+    EscudoOrbital &operator=(const EscudoOrbital &) = delete;
+
+    float GetZ() const { return z; }
+    Vector2 GetPosicion() const { return posicion; }
+    float GetRadio() const { return radio; }
+    float GetTheta() const { return theta; }
+
+    void Actualizar(float dt = 0.0f) {
+        if (dt > 0.0f) {
+            float direccionAngular = 0.0f;
+            if (IsKeyDown(KEY_D) || IsKeyDown(KEY_RIGHT)) {
+                direccionAngular += 1.0f;
+            }
+            if (IsKeyDown(KEY_A) || IsKeyDown(KEY_LEFT)) {
+                direccionAngular -= 1.0f;
+            }
+
+            theta += direccionAngular * velocidadAngular * dt;
+            if (theta > 2.0f * PI) theta -= 2.0f * PI;
+            else if (theta < -2.0f * PI) theta += 2.0f * PI;
+
+            temporizadorAnimacion += dt;
+            while (temporizadorAnimacion >= DURACION_FRAME) {
+                temporizadorAnimacion -= DURACION_FRAME;
+                frameActual = (frameActual + 1) % NUM_FRAMES;
+            }
+        }
+
+        actualizarPosicionYRotacion();
+    }
+
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        static constexpr Vector2 GEOMETRIA_BASE[VERTICES] = {
+            { -0.5f, -0.5f },
+            {  0.5f, -0.5f },
+            {  0.5f,  0.5f },
+            { -0.5f,  0.5f }
+        };
+        static constexpr Vector2 UV_BASE[VERTICES] = {
+            { 0.0f, 0.0f },
+            { 1.0f, 0.0f },
+            { 1.0f, 1.0f },
+            { 0.0f, 1.0f }
+        };
+
+        Matriz3x3 T = Matriz3x3::Traslacion(posicion.x, posicion.y);
+        Matriz3x3 R = Matriz3x3::Rotacion(rotacion);
+        Matriz3x3 S = Matriz3x3::Escalado(escala.x, escala.y);
+        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+
+        Vector2 vertices[VERTICES];
+        for (int i = 0; i < VERTICES; i++) {
+            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
+        }
+
+        if (frames[frameActual].data != nullptr) {
+            rasterizador.AgregarPoligono(
+                vertices, UV_BASE, VERTICES, z, &frames[frameActual], color, false);
+        } else {
+            rasterizador.AgregarPoligono(vertices, VERTICES, z, GREEN);
+        }
+    }
+};
+
+class Proyectiles {
+private:
+    struct Proyectil {
+        bool activo;
+        Vector2 posicion;
+        Vector2 direccion;
+    };
+
+    static constexpr int MAX_PROYECTILES = 64;
+    static constexpr float VELOCIDAD = 480.0f;
+    static constexpr float ANCHO_PROYECTIL = 28.0f;
+    static constexpr float ALTO_PROYECTIL = 12.0f;
+    static constexpr float PROFUNDIDAD = 24.0f;
+
+    Proyectil lista[MAX_PROYECTILES];
+    Image textura;
+
+    void cargarTextura() {
+        textura = {};
+        Image hoja = LoadImage("sprites/Battle Droid.png");
+        if (hoja.data == nullptr) {
+            hoja = LoadImage(TextFormat("%ssprites/Battle Droid.png", GetApplicationDirectory()));
+        }
+        if (hoja.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar Battle Droid.png para los proyectiles");
+            return;
+        }
+
+        ImageFormat(&hoja, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        Color fondo = GetImageColor(hoja, 0, 0);
+        ImageColorReplace(&hoja, fondo, BLANK);
+        textura = ImageFromImage(hoja, { 407.0f, 167.0f, 18.0f, 8.0f });
+        UnloadImage(hoja);
+    }
+
+public:
+    Proyectiles() {
+        for (int i = 0; i < MAX_PROYECTILES; i++) {
+            lista[i] = {};
+        }
+        cargarTextura();
+    }
+
+    ~Proyectiles() {
+        if (textura.data != nullptr) {
+            UnloadImage(textura);
+        }
+    }
+
+    Proyectiles(const Proyectiles &) = delete;
+    Proyectiles &operator=(const Proyectiles &) = delete;
+
+    float GetRadioColision() const { return ANCHO_PROYECTIL * 0.5f; }
+
+    void Disparar(const EscudoOrbital &escudo) {
+        if (textura.data == nullptr) return;
+
+        for (int i = 0; i < MAX_PROYECTILES; i++) {
+            if (lista[i].activo) continue;
+
+            float theta = escudo.GetTheta();
+            Vector2 direccion = { cosf(theta), sinf(theta) };
+            float distanciaSalida = escudo.GetRadio() + ALTO_PROYECTIL;
+            Vector2 posicionEscudo = escudo.GetPosicion();
+
+            lista[i] = {
+                true,
+                {
+                    posicionEscudo.x + direccion.x * distanciaSalida,
+                    posicionEscudo.y + direccion.y * distanciaSalida
+                },
+                direccion
+            };
+            return;
+        }
+    }
+
+    void Actualizar(float dt) {
+        for (int i = 0; i < MAX_PROYECTILES; i++) {
+            Proyectil &proyectil = lista[i];
+            if (!proyectil.activo) continue;
+
+            proyectil.posicion.x += proyectil.direccion.x * VELOCIDAD * dt;
+            proyectil.posicion.y += proyectil.direccion.y * VELOCIDAD * dt;
+            if (proyectil.posicion.x < -ANCHO_PROYECTIL ||
+                proyectil.posicion.x > ANCHO + ANCHO_PROYECTIL ||
+                proyectil.posicion.y < -ALTO_PROYECTIL ||
+                proyectil.posicion.y > ALTO + ALTO_PROYECTIL) {
+                proyectil.activo = false;
+            }
+        }
+    }
+
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        static constexpr Vector2 GEOMETRIA_BASE[4] = {
+            { -0.5f, -0.5f },
+            {  0.5f, -0.5f },
+            {  0.5f,  0.5f },
+            { -0.5f,  0.5f }
+        };
+        static constexpr Vector2 UV_BASE[4] = {
+            { 0.0f, 0.0f },
+            { 1.0f, 0.0f },
+            { 1.0f, 1.0f },
+            { 0.0f, 1.0f }
+        };
+
+        if (textura.data == nullptr) return;
+
+        for (int i = 0; i < MAX_PROYECTILES; i++) {
+            const Proyectil &proyectil = lista[i];
+            if (!proyectil.activo) continue;
+
+            float theta = atan2f(proyectil.direccion.y, proyectil.direccion.x) + PI;
+            Matriz3x3 T = Matriz3x3::Traslacion(
+                proyectil.posicion.x, proyectil.posicion.y);
+            Matriz3x3 R = Matriz3x3::Rotacion(theta);
+            Matriz3x3 S = Matriz3x3::Escalado(ANCHO_PROYECTIL, ALTO_PROYECTIL);
+            Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+
+            Vector2 vertices[4];
+            for (int j = 0; j < 4; j++) {
+                vertices[j] = M.TransformarPunto(GEOMETRIA_BASE[j]);
+            }
+
+            rasterizador.AgregarPoligono(
+                vertices, UV_BASE, 4, PROFUNDIDAD, &textura, WHITE, false);
+        }
+    }
+
+    friend class SistemaColisiones;
+};
+
+class Nebulosas {
+private:
+    struct RectNebulosa {
+        float x;
+        float y;
+        float anchoBase;
+        float altoBase;
+        float dirX;
+        float velocidadBase;
+        float z;
+        Color color;
+    };
+
+    RectNebulosa izq;
+    RectNebulosa der;
+    Image texturaR2;
+    Image texturaBB8;
+
+    float factorEscalaZ(float z) const {
+        return 4.0f / (z + 2.0f);
+    }
+
+    float factorTexturaBase(const RectNebulosa &nebulosa, const Image &textura) const {
+        float escala = factorEscalaZ(nebulosa.z);
+        return fminf(
+            nebulosa.anchoBase * escala / textura.width,
+            nebulosa.altoBase * escala / textura.height);
+    }
+
+    void prepararTextura(Image &textura, Color colorFondo, const char *nombre) {
+        ImageFormat(&textura, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        if (textura.format != PIXELFORMAT_UNCOMPRESSED_R8G8B8A8) {
+            TraceLog(LOG_ERROR, "No se pudo preparar el canal alfa de %s", nombre);
+            UnloadImage(textura);
+            textura = {};
+            return;
+        }
+        ImageColorReplace(&textura, colorFondo, BLANK);
+    }
+
+    void actualizarUna(RectNebulosa &nebulosa, float dt) {
+        float escala = factorEscalaZ(nebulosa.z);
+        float anchoActual = nebulosa.anchoBase * escala;
+        float velocidadReal = nebulosa.velocidadBase * escala;
+        float limiteDerecho = static_cast<float>(ANCHO);
+
+        nebulosa.x += nebulosa.dirX * velocidadReal * dt;
+
+        if (nebulosa.x <= 0.0f) {
+            nebulosa.x = 0.0f;
+            if (nebulosa.dirX < 0.0f) {
+                nebulosa.dirX *= -1.0f;
+            }
+        } else if (nebulosa.x + anchoActual >= limiteDerecho) {
+            nebulosa.x = limiteDerecho - anchoActual;
+            if (nebulosa.dirX > 0.0f) {
+                nebulosa.dirX *= -1.0f;
+            }
+        }
+    }
+
+    void agregarUna(const RectNebulosa &nebulosa, Rasterizador &rasterizador, const Image *textura = nullptr, float escalaRelativa = 0.3f) const {
+        float escala = factorEscalaZ(nebulosa.z);
+        float anchoActual = nebulosa.anchoBase * escala;
+        float altoActual = nebulosa.altoBase * escala;
+        float yCentrada = (static_cast<float>(ALTO) - altoActual) * 0.5f;
+
+        if (textura == nullptr || textura->data == nullptr) {
+            Vector2 vertices[4] = {
+                { nebulosa.x, yCentrada },
+                { nebulosa.x + anchoActual, yCentrada },
+                { nebulosa.x + anchoActual, yCentrada + altoActual },
+                { nebulosa.x, yCentrada + altoActual }
+            };
+            rasterizador.AgregarPoligono(vertices, 4, nebulosa.z, nebulosa.color);
+            return;
+        }
+
+        static constexpr Vector2 GEOMETRIA_BASE[4] = {
+            { -0.5f, -0.5f },
+            {  0.5f, -0.5f },
+            {  0.5f,  0.5f },
+            { -0.5f,  0.5f }
+        };
+        static constexpr Vector2 UV_BASE[4] = {
+            { 0.0f, 0.0f },
+            { 1.0f, 0.0f },
+            { 1.0f, 1.0f },
+            { 0.0f, 1.0f }
+        };
+
+        float factorTextura = factorTexturaBase(nebulosa, *textura) * escalaRelativa;
+        float ancho = textura->width * factorTextura;
+        float alto = textura->height * factorTextura;
+        float centroX = nebulosa.x + anchoActual * 0.5f;
+        float centroY = yCentrada + altoActual * 0.5f;
+        Matriz3x3 T = Matriz3x3::Traslacion(centroX, centroY);
+        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
+        Matriz3x3 S = Matriz3x3::Escalado(ancho, alto);
+        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+
+        Vector2 vertices[4] = {
+            M.TransformarPunto(GEOMETRIA_BASE[0]),
+            M.TransformarPunto(GEOMETRIA_BASE[1]),
+            M.TransformarPunto(GEOMETRIA_BASE[2]),
+            M.TransformarPunto(GEOMETRIA_BASE[3])
+        };
+        rasterizador.AgregarPoligono(
+            vertices, UV_BASE, 4, nebulosa.z, textura, WHITE, false);
+    }
+
+public:
+    Nebulosas(float anchoRect = 170.0f, float altoRect = 260.0f, float velocidad = 120.0f,
+              Color colIzq = PURPLE, Color colDer = SKYBLUE) {
+        texturaR2 = {};
+        texturaBB8 = {};
+        izq = { 20.0f, 0.0f, anchoRect, altoRect, -1.0f, velocidad, 2.0f, colIzq };
+        der = { static_cast<float>(ANCHO) - anchoRect - 20.0f, 0.0f,
+                anchoRect, altoRect, 1.0f, velocidad, 5.0f, colDer };
+
+        Image hojaR2 = LoadImage("sprites/r2.png");
+        if (hojaR2.data == nullptr) {
+            hojaR2 = LoadImage(
+                TextFormat("%ssprites/r2.png", GetApplicationDirectory()));
+        }
+        if (hojaR2.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar sprites/r2.png");
+            return;
+        }
+
+        texturaR2 = ImageFromImage(hojaR2, { 4.0f, 42.0f, 21.0f, 29.0f });
+        UnloadImage(hojaR2);
+        if (texturaR2.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo recortar el fotograma de R2");
+        } else {
+            prepararTextura(texturaR2, { 37, 102, 26, 255 }, "R2");
+        }
+
+        Image hojaBB8 = LoadImage("sprites/BB-8.png");
+        if (hojaBB8.data == nullptr) {
+            hojaBB8 = LoadImage(
+                TextFormat("%ssprites/BB-8.png", GetApplicationDirectory()));
+        }
+        if (hojaBB8.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar sprites/BB-8.png");
+        } else {
+            texturaBB8 = ImageFromImage(hojaBB8, { 30.0f, 4.0f, 16.0f, 29.0f });
+            UnloadImage(hojaBB8);
+            if (texturaBB8.data == nullptr) {
+                TraceLog(LOG_ERROR, "No se pudo recortar el segundo bloque de BB-8");
+            } else {
+                prepararTextura(texturaBB8, { 255, 0, 0, 255 }, "BB-8");
+            }
+        }
+    }
+
+    ~Nebulosas() {
+        if (texturaR2.data != nullptr) {
+            UnloadImage(texturaR2);
+        }
+        if (texturaBB8.data != nullptr) {
+            UnloadImage(texturaBB8);
+        }
+    }
+
+    Nebulosas(const Nebulosas &) = delete;
+    Nebulosas &operator=(const Nebulosas &) = delete;
+
+    void Actualizar(float dt) {
+        actualizarUna(izq, dt);
+        actualizarUna(der, dt);
+    }
+
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        float escalaRelativaBB8 = 0.3f;
+        if (texturaBB8.data != nullptr && texturaR2.data != nullptr) {
+            float altoBaseBB8 = factorTexturaBase(izq, texturaBB8) * texturaBB8.height;
+            float altoBaseR2 = factorTexturaBase(der, texturaR2) * texturaR2.height;
+            if (altoBaseBB8 > 0.0f) {
+                escalaRelativaBB8 = altoBaseR2 * 0.3f / altoBaseBB8;
+            }
+        }
+        agregarUna(izq, rasterizador, &texturaBB8, escalaRelativaBB8);
+        agregarUna(der, rasterizador, &texturaR2, 0.35f);
+    }
+};
+
+class EstacionCentral {
+private:
+    float lado;
+    float z;
+    Rectangle destino;
+    Color colorBase;
+    bool enContacto;
+    Image textura;
+
+public:
+    EstacionCentral(float ladoPx = 140.0f, float profundidadZ = 10.0f, Color col = GOLD) {
+        lado = ladoPx;
+        z = profundidadZ;
+        colorBase = col;
+        enContacto = false;
+        textura = {};
+
+        destino = {
+            (static_cast<float>(ANCHO) - lado) * 0.5f,
+            (static_cast<float>(ALTO) - lado) * 0.5f,
+            lado,
+            lado
+        };
+
+        Image hoja = LoadImage("sprites/base.png");
+        if (hoja.data == nullptr) {
+            hoja = LoadImage(TextFormat("%ssprites/base.png", GetApplicationDirectory()));
+        }
+        if (hoja.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar base.png");
+            return;
+        }
+
+        textura = ImageFromImage(hoja, { 327.0f, 279.0f, 145.0f, 115.0f });
+        UnloadImage(hoja);
+        if (textura.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo recortar la textura de la base");
+        }
+    }
+
+    ~EstacionCentral() {
+        if (textura.data != nullptr) {
+            UnloadImage(textura);
+        }
+    }
+
+    EstacionCentral(const EstacionCentral &) = delete;
+    EstacionCentral &operator=(const EstacionCentral &) = delete;
+
+    Rectangle GetLimites() const { return destino; }
+
+    void EstablecerContacto(bool contacto) {
+        if (enContacto == contacto) return;
+        enContacto = contacto;
+    }
+
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        static constexpr Vector2 GEOMETRIA_BASE[4] = {
+            { -0.5f, -0.5f },
+            {  0.5f, -0.5f },
+            {  0.5f,  0.5f },
+            { -0.5f,  0.5f }
+        };
+        static constexpr Vector2 UV_BASE[4] = {
+            { 0.0f, 0.0f },
+            { 1.0f, 0.0f },
+            { 1.0f, 1.0f },
+            { 0.0f, 1.0f }
+        };
+
+        if (textura.data == nullptr) {
+            Vector2 verticesFallback[4] = {
+                { destino.x, destino.y },
+                { destino.x + destino.width, destino.y },
+                { destino.x + destino.width, destino.y + destino.height },
+                { destino.x, destino.y + destino.height }
+            };
+            rasterizador.AgregarPoligono(
+                verticesFallback, 4, z, enContacto ? ORANGE : colorBase);
+            return;
+        }
+
+        float factor = fminf(
+            destino.width / textura.width, destino.height / textura.height);
+        float ancho = textura.width * factor;
+        float alto = textura.height * factor;
+        float centroX = destino.x + destino.width * 0.5f;
+        float centroY = destino.y + destino.height * 0.5f;
+
+        Matriz3x3 T = Matriz3x3::Traslacion(centroX, centroY);
+        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
+        Matriz3x3 S = Matriz3x3::Escalado(ancho, alto);
+        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+
+        Vector2 vertices[4];
+        for (int i = 0; i < 4; i++) {
+            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
+        }
+
+        rasterizador.AgregarPoligono(
+            vertices, UV_BASE, 4, z, &textura, enContacto ? ORANGE : WHITE, false);
+    }
+};
+
+class BarraDeVida {
+private:
+    static constexpr int CANTIDAD_ESTADOS = 4;
+    static constexpr float ANCHO_BARRA = 240.0f;
+    static constexpr float ALTO_BARRA = 45.0f;
+    static constexpr float MARGEN = 20.0f;
+    static constexpr float PROFUNDIDAD = 100.0f;
+
+    Image estados[CANTIDAD_ESTADOS];
+    int impactos;
+
+    void cargarTexturas() {
+        for (int i = 0; i < CANTIDAD_ESTADOS; i++) {
+            estados[i] = {};
+        }
+
+        Image hoja = LoadImage("sprites/BarraDeVida.png");
+        if (hoja.data == nullptr) {
+            hoja = LoadImage(TextFormat("%ssprites/BarraDeVida.png", GetApplicationDirectory()));
+        }
+        if (hoja.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar BarraDeVida.png");
+            return;
+        }
+
+        static constexpr Rectangle RECORTES[CANTIDAD_ESTADOS] = {
+            { 14.0f, 17.0f, 162.0f, 30.0f },
+            { 206.0f, 81.0f, 162.0f, 30.0f },
+            { 14.0f, 145.0f, 162.0f, 30.0f },
+            { 398.0f, 209.0f, 162.0f, 30.0f }
+        };
+        for (int i = 0; i < CANTIDAD_ESTADOS; i++) {
+            estados[i] = ImageFromImage(hoja, RECORTES[i]);
+        }
+        UnloadImage(hoja);
+    }
+
+public:
+    BarraDeVida() : impactos(0) {
+        cargarTexturas();
+    }
+
+    ~BarraDeVida() {
+        for (int i = 0; i < CANTIDAD_ESTADOS; i++) {
+            if (estados[i].data != nullptr) {
+                UnloadImage(estados[i]);
+            }
+        }
+    }
+
+    BarraDeVida(const BarraDeVida &) = delete;
+    BarraDeVida &operator=(const BarraDeVida &) = delete;
+
+    void RecibirImpacto() {
+        if (impactos < CANTIDAD_ESTADOS - 1) {
+            impactos++;
+        }
+    }
+
+    bool EstaDerrotado() const {
+        return impactos >= CANTIDAD_ESTADOS - 1;
+    }
+
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        const Image &textura = estados[impactos];
+        if (textura.data == nullptr) return;
+
+        static constexpr Vector2 GEOMETRIA_BASE[4] = {
+            { -0.5f, -0.5f },
+            {  0.5f, -0.5f },
+            {  0.5f,  0.5f },
+            { -0.5f,  0.5f }
+        };
+        static constexpr Vector2 UV_BASE[4] = {
+            { 0.0f, 0.0f },
+            { 1.0f, 0.0f },
+            { 1.0f, 1.0f },
+            { 0.0f, 1.0f }
+        };
+
+        Vector2 centro = {
+            static_cast<float>(ANCHO) - MARGEN - ANCHO_BARRA * 0.5f,
+            MARGEN + ALTO_BARRA * 0.5f
+        };
+        Matriz3x3 T = Matriz3x3::Traslacion(centro.x, centro.y);
+        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
+        Matriz3x3 S = Matriz3x3::Escalado(ANCHO_BARRA, ALTO_BARRA);
+        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+
+        Vector2 vertices[4];
+        for (int i = 0; i < 4; i++) {
+            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
+        }
+
+        rasterizador.AgregarPoligono(
+            vertices, UV_BASE, 4, PROFUNDIDAD, &textura, WHITE, false);
+    }
+};
+
+class Asteroides {
+private:
+    static constexpr int VERTICES = 4;
+    static constexpr float ANCHO_FRAME_DROID = 47.0f;
+    static constexpr float ALTO_FRAME_DROID = 55.0f;
+    static constexpr float VELOCIDAD_BATTLE_DROID = 75.0f;
+
+    enum class TipoFigura {
+        CUADRADO,
+        CIRCULO
+    };
+
+    struct Asteroide {
+        bool activo;
+        TipoFigura tipo;
+        Vector2 posicion;
+        Vector2 dir;
+        float velocidad;
+        float tamano; 
+        float z;      
+        bool esperandoRespawn;
+        float temporizadorRespawn;
+        bool colisionEstacionRegistrada;
+    };
+
+    static constexpr int MAX_ASTEROIDES = 8;
+    static constexpr int CANTIDAD_INICIAL = 4;
+    static constexpr float DURACION_IMPACTO = 0.8f;
+
+    Asteroide lista[MAX_ASTEROIDES];
+    float temporizadorSpawn;
+    float intervaloSpawn;
+    int destruidosPorEscudo;
+    int destruidosPorProyectil;
+    int colisionesEstacion;
+    Image spriteDroid;
+    Image spriteDestruido;
+    Image spriteBattleDroid;
+    Image spriteBattleDestruido;
+
+    Vector2 generarPosicionBorde(float margen) const {
+        int borde = GetRandomValue(0, 3); 
+        float w = static_cast<float>(ANCHO);
+        float h = static_cast<float>(ALTO);
+
+        switch (borde) {
+            case 0: return { -margen, static_cast<float>(GetRandomValue(0, ALTO)) };
+            case 1: return { w + margen, static_cast<float>(GetRandomValue(0, ALTO)) };
+            case 2: return { static_cast<float>(GetRandomValue(0, ANCHO)), -margen };
+            default: return { static_cast<float>(GetRandomValue(0, ANCHO)), h + margen };
+        }
+    }
+
+    Vector2 calcularDireccionHaciaCentro(Vector2 origen) const {
+        float cx = ANCHO * 0.5f + static_cast<float>(GetRandomValue(-90, 90));
+        float cy = ALTO * 0.5f + static_cast<float>(GetRandomValue(-70, 70));
+
+        float dx = cx - origen.x;
+        float dy = cy - origen.y;
+        float mag = sqrt(dx * dx + dy * dy);
+        if (mag < 0.0001f) return { 1.0f, 0.0f };
+
+        return { dx / mag, dy / mag };
+    }
+
+    void reaparecer(Asteroide &a) {
+        a.activo = true;
+        a.esperandoRespawn = false;
+        a.temporizadorRespawn = 0.0f;
+        a.colisionEstacionRegistrada = false;
+        a.z = (GetRandomValue(0, 1) == 0) ? 7.0f : 15.0f;
+        a.velocidad = static_cast<float>(GetRandomValue(50, 100));
+        a.posicion = generarPosicionBorde(a.tamano + 6.0f);
+        a.dir = calcularDireccionHaciaCentro(a.posicion);
+    }
+
+    void cargarSprites() {
+        spriteDroid = {};
+        spriteDestruido = {};
+        spriteBattleDroid = {};
+        spriteBattleDestruido = {};
+
+        Image hoja = LoadImage("sprites/Destroyer-Droid.png");
+        if (hoja.data == nullptr) {
+            hoja = LoadImage(TextFormat("%ssprites/Destroyer-Droid.png", GetApplicationDirectory()));
+        }
+        if (hoja.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar Destroyer-Droid.png");
+            return;
+        }
+
+        ImageFormat(&hoja, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        Color fondo = GetImageColor(hoja, 0, 0);
+        ImageColorReplace(&hoja, fondo, BLANK);
+        spriteDroid = ImageFromImage(hoja, { 15.0f, 131.0f, ANCHO_FRAME_DROID, ALTO_FRAME_DROID });
+        spriteDestruido = ImageFromImage(hoja, { 18.0f, 506.0f, 92.0f, 50.0f });
+        UnloadImage(hoja);
+
+        Image hojaBattle = LoadImage("sprites/Battle Droid.png");
+        if (hojaBattle.data == nullptr) {
+            hojaBattle = LoadImage(TextFormat("%ssprites/Battle Droid.png", GetApplicationDirectory()));
+        }
+        if (hojaBattle.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar Battle Droid.png");
+            return;
+        }
+
+        ImageFormat(&hojaBattle, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        fondo = GetImageColor(hojaBattle, 0, 0);
+        ImageColorReplace(&hojaBattle, fondo, BLANK);
+        spriteBattleDroid = ImageFromImage(hojaBattle, { 10.0f, 6.0f, 34.0f, 58.0f });
+        spriteBattleDestruido = ImageFromImage(hojaBattle, { 472.0f, 702.0f, 145.0f, 36.0f });
+        UnloadImage(hojaBattle);
+    }
+
+    void agregarUno(const Asteroide &a, Rasterizador &rasterizador) const {
+        if (!a.activo) return;
+
+        bool esBattleDroid = a.velocidad > VELOCIDAD_BATTLE_DROID;
+        const Image &textura = esBattleDroid
+            ? (a.esperandoRespawn ? spriteBattleDestruido : spriteBattleDroid)
+            : (a.esperandoRespawn ? spriteDestruido : spriteDroid);
+        if (textura.data == nullptr) return;
+
+        static constexpr Vector2 GEOMETRIA_BASE[VERTICES] = {
+            { -0.5f, -0.5f },
+            {  0.5f, -0.5f },
+            {  0.5f,  0.5f },
+            { -0.5f,  0.5f }
+        };
+        static constexpr Vector2 UV_BASE[VERTICES] = {
+            { 0.0f, 0.0f },
+            { 1.0f, 0.0f },
+            { 1.0f, 1.0f },
+            { 0.0f, 1.0f }
+        };
+
+        float anchoMaximo = a.tamano * 4.0f;
+        float altoMaximo = a.tamano * 2.0f;
+        float factorTextura = fminf(
+            anchoMaximo / textura.width, altoMaximo / textura.height);
+        float ancho = textura.width * factorTextura;
+        float alto = textura.height * factorTextura;
+        Matriz3x3 T = Matriz3x3::Traslacion(a.posicion.x, a.posicion.y);
+        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
+        Matriz3x3 S = Matriz3x3::Escalado(ancho, alto);
+        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+
+        Vector2 vertices[VERTICES];
+        for (int i = 0; i < VERTICES; i++) {
+            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
+        }
+
+        rasterizador.AgregarPoligono(
+            vertices, UV_BASE, VERTICES, a.z, &textura, WHITE, false);
+    }
+
+public:
+    Asteroides(float tamBase = 42.0f, float intervaloSeg = 2.4f) {
+        temporizadorSpawn = 0.0f;
+        intervaloSpawn = intervaloSeg;
+        destruidosPorEscudo = 0;
+        destruidosPorProyectil = 0;
+        colisionesEstacion = 0;
+        cargarSprites();
+
+        for (int i = 0; i < MAX_ASTEROIDES; i++) {
+            lista[i].activo = false;
+            lista[i].tamano = tamBase;
+            lista[i].esperandoRespawn = false;
+            lista[i].temporizadorRespawn = 0.0f;
+            lista[i].colisionEstacionRegistrada = false;
+            if (i % 2 == 0) {
+                lista[i].tipo = TipoFigura::CUADRADO;
+            } else {
+                lista[i].tipo = TipoFigura::CIRCULO;
+            }
+        }
+
+        for (int i = 0; i < CANTIDAD_INICIAL; i++) {
+            reaparecer(lista[i]);
+        }
+    }
+
+    ~Asteroides() {
+        if (spriteDroid.data != nullptr) {
+            UnloadImage(spriteDroid);
+        }
+        if (spriteDestruido.data != nullptr) {
+            UnloadImage(spriteDestruido);
+        }
+        if (spriteBattleDroid.data != nullptr) {
+            UnloadImage(spriteBattleDroid);
+        }
+        if (spriteBattleDestruido.data != nullptr) {
+            UnloadImage(spriteBattleDestruido);
+        }
+    }
+
+    Asteroides(const Asteroides &) = delete;
+    Asteroides &operator=(const Asteroides &) = delete;
+
+    int GetDestruidosPorEscudo() const { return destruidosPorEscudo; }
+    int GetDestruidosPorProyectil() const { return destruidosPorProyectil; }
+    int GetColisionesEstacion() const { return colisionesEstacion; }
+
+    void Actualizar(float dt) {
+        temporizadorSpawn += dt;
+        if (temporizadorSpawn >= intervaloSpawn) {
+            temporizadorSpawn = 0.0f;
+            for (int i = 0; i < CANTIDAD_INICIAL; i++) {
+                if (!lista[i].activo) {
+                    reaparecer(lista[i]);
+                    break;
+                }
+            }
+        }
+
+        float margenSalida = 80.0f;
+        for (int i = 0; i < CANTIDAD_INICIAL; i++) {
+            if (!lista[i].activo) continue;
+
+            if (lista[i].esperandoRespawn) {
+                lista[i].temporizadorRespawn -= dt;
+                if (lista[i].temporizadorRespawn <= 0.0f) {
+                    reaparecer(lista[i]);
+                }
+                continue;
+            }
+
+            lista[i].posicion.x += lista[i].dir.x * lista[i].velocidad * dt;
+            lista[i].posicion.y += lista[i].dir.y * lista[i].velocidad * dt;
+
+            if (lista[i].posicion.x < -margenSalida || lista[i].posicion.x > ANCHO + margenSalida ||
+                lista[i].posicion.y < -margenSalida || lista[i].posicion.y > ALTO + margenSalida) {
+                reaparecer(lista[i]);
+            }
+        }
+    }
+
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        for (int i = 0; i < CANTIDAD_INICIAL; i++) {
+            agregarUno(lista[i], rasterizador);
+        }
+    }
+
+    friend class SistemaColisiones;
+};
