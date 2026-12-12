@@ -1,5 +1,8 @@
 Buenos días, prof. Sánchez. Para compilar y ejecutar el programa:
 
+Las transformaciones 2D utilizan Handmade Math v2.0.0, incluido en HandmadeMath.h.
+Mantén ese archivo en la misma carpeta que objetos.h.
+
 --- WINDOWS ---
 
 Compilar:

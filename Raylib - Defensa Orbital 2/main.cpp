@@ -31,9 +31,10 @@ int main() {
         bool reiniciarPartida = false;
 
         while (!WindowShouldClose() && !reiniciarPartida) {
+            int metaDestrucciones = asteroide.GetMetaDestrucciones();
             bool victoria =
                 asteroide.GetDestruidosPorEscudo() +
-                asteroide.GetDestruidosPorProyectil() >= 50;
+                asteroide.GetDestruidosPorProyectil() >= metaDestrucciones;
             bool derrota = barraDeVida.EstaDerrotado() && !victoria;
             bool partidaTerminada = victoria || derrota;
 
@@ -61,7 +62,7 @@ int main() {
 
             victoria =
                 asteroide.GetDestruidosPorEscudo() +
-                asteroide.GetDestruidosPorProyectil() >= 50;
+                asteroide.GetDestruidosPorProyectil() >= metaDestrucciones;
             derrota = barraDeVida.EstaDerrotado() && !victoria;
             partidaTerminada = victoria || derrota;
 
@@ -81,12 +82,24 @@ int main() {
             float ahorroEscritura = pixelesEvaluados > 0
                 ? (1.0f - static_cast<float>(rasterizador.GetPixelesEscritos()) / pixelesEvaluados) * 100.0f
                 : 0.0f;
+            int destruidosPorSpeeder = asteroide.GetDestruidosPorEscudo();
+            int destruidosPorProyectil = asteroide.GetDestruidosPorProyectil();
+            int objetivoRestanteSpeeder = metaDestrucciones - destruidosPorProyectil;
+            int objetivoRestanteProyectiles = metaDestrucciones - destruidosPorSpeeder;
+            if (objetivoRestanteSpeeder < 0) objetivoRestanteSpeeder = 0;
+            if (objetivoRestanteProyectiles < 0) objetivoRestanteProyectiles = 0;
 
             BeginDrawing();
             DrawTexture(textura, 0, 0, WHITE);
-            DrawText(TextFormat("Droides destruidos por el speeder: %d", asteroide.GetDestruidosPorEscudo()), 10, 10, 20, GOLD);
-            DrawText(TextFormat("Droides destruidos por proyectiles: %d", asteroide.GetDestruidosPorProyectil()), 10, 34, 20, SKYBLUE);
-            DrawText(TextFormat("Colisiones con la estacion central: %d", asteroide.GetColisionesEstacion()), 10, 58, 20, ORANGE);
+            DrawText(TextFormat("Droides destruidos por el speeder: %d/%d",
+                                 destruidosPorSpeeder, objetivoRestanteSpeeder),
+                     10, 10, 20, GOLD);
+            DrawText(TextFormat("Droides destruidos por proyectiles: %d/%d",
+                                 destruidosPorProyectil, objetivoRestanteProyectiles),
+                     10, 34, 20, SKYBLUE);
+            DrawText(TextFormat("Impactos en la estacion: %d/3",
+                                 barraDeVida.GetImpactos()),
+                     10, 58, 20, ORANGE);
             DrawText(TextFormat("Pixeles evaluados: %d", rasterizador.GetPixelesEvaluados()), 10, 82, 20, SKYBLUE);
             DrawText(TextFormat("Pixeles escritos: %d", rasterizador.GetPixelesEscritos()), 10, 106, 20, LIME);
             DrawText(TextFormat("Orden: %s ", rasterizador.GetNombreModoOrdenamiento()), 10, 130, 20, rasterizador.GetColorModoOrdenamiento());

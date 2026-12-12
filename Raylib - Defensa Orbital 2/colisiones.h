@@ -28,17 +28,26 @@ private:
                a.y <= b.y + b.height && a.y + a.height >= b.y;
     }
 
-    static Rectangle obtenerCaja(const Asteroides::Asteroide &asteroide) {
-        float mitad = asteroide.tamano * 0.5f;
-        return {
-            asteroide.posicion.x - mitad,
-            asteroide.posicion.y - mitad,
-            asteroide.tamano,
-            asteroide.tamano
-        };
+    static Rectangle obtenerCaja(const Asteroides &asteroides,
+                                const Asteroides::Asteroide &asteroide) {
+        Vector2 vertices[Asteroides::VERTICES];
+        asteroides.obtenerVerticesTransformados(asteroide, vertices);
+
+        float minimoX = vertices[0].x;
+        float maximoX = vertices[0].x;
+        float minimoY = vertices[0].y;
+        float maximoY = vertices[0].y;
+        for (int i = 1; i < Asteroides::VERTICES; i++) {
+            if (vertices[i].x < minimoX) minimoX = vertices[i].x;
+            if (vertices[i].x > maximoX) maximoX = vertices[i].x;
+            if (vertices[i].y < minimoY) minimoY = vertices[i].y;
+            if (vertices[i].y > maximoY) maximoY = vertices[i].y;
+        }
+        return { minimoX, minimoY, maximoX - minimoX, maximoY - minimoY };
     }
 
     static bool colisionaConEscudo(const EscudoOrbital &escudo,
+                                   const Asteroides &asteroides,
                                    const Asteroides::Asteroide &asteroide) {
         if (asteroide.tipo == Asteroides::TipoFigura::CIRCULO) {
             return circuloContraCirculo(
@@ -47,10 +56,12 @@ private:
         }
 
         return circuloContraAABB(
-            escudo.GetPosicion(), escudo.GetRadio(), obtenerCaja(asteroide));
+            escudo.GetPosicion(), escudo.GetRadio(),
+            obtenerCaja(asteroides, asteroide));
     }
 
     static bool colisionaConEstacion(const EstacionCentral &estacion,
+                                     const Asteroides &asteroides,
                                      const Asteroides::Asteroide &asteroide) {
         Rectangle cajaEstacion = estacion.GetLimites();
         if (asteroide.tipo == Asteroides::TipoFigura::CIRCULO) {
@@ -58,17 +69,39 @@ private:
                 asteroide.posicion, asteroide.tamano * 0.5f, cajaEstacion);
         }
 
-        return aabbContraAABB(obtenerCaja(asteroide), cajaEstacion);
+        return aabbContraAABB(
+            obtenerCaja(asteroides, asteroide), cajaEstacion);
     }
 
     static bool colisionaConProyectil(Vector2 centro, float radio,
+                                      const Asteroides &asteroides,
                                       const Asteroides::Asteroide &asteroide) {
         if (asteroide.tipo == Asteroides::TipoFigura::CIRCULO) {
             return circuloContraCirculo(
                 centro, radio, asteroide.posicion, asteroide.tamano * 0.5f);
         }
 
-        return circuloContraAABB(centro, radio, obtenerCaja(asteroide));
+        return circuloContraAABB(
+            centro, radio, obtenerCaja(asteroides, asteroide));
+    }
+
+    static bool recibirImpacto(Asteroides::Asteroide &asteroide) {
+        if (!asteroide.esBattleDroid && !asteroide.formaAbierta) {
+            asteroide.formaAbierta = true;
+            asteroide.transformando = true;
+            asteroide.temporizadorTransformacion =
+                Asteroides::DURACION_TRANSFORMACION;
+            asteroide.velocidad *= 0.5f;
+            asteroide.rotacion = 0.0f;
+            asteroide.velocidadRotacion = 0.0f;
+            asteroide.colisionEstacionRegistrada = false;
+            return false;
+        }
+
+        asteroide.esperandoRespawn = true;
+        asteroide.temporizadorRespawn = Asteroides::DURACION_IMPACTO;
+        asteroide.colisionEstacionRegistrada = false;
+        return true;
     }
 
     static void registrarImpactosProyectiles(Proyectiles &proyectiles,
@@ -79,15 +112,16 @@ private:
 
             for (int j = 0; j < Asteroides::MAX_ASTEROIDES; j++) {
                 Asteroides::Asteroide &asteroide = asteroides.lista[j];
-                if (!asteroide.activo || asteroide.esperandoRespawn) continue;
+                if (!asteroide.activo || asteroide.esperandoRespawn ||
+                    asteroide.transformando) continue;
 
                 if (colisionaConProyectil(
-                        proyectil.posicion, proyectiles.GetRadioColision(), asteroide)) {
+                        proyectil.posicion, proyectiles.GetRadioColision(),
+                        asteroides, asteroide)) {
                     proyectil.activo = false;
-                    asteroide.esperandoRespawn = true;
-                    asteroide.temporizadorRespawn = Asteroides::DURACION_IMPACTO;
-                    asteroide.colisionEstacionRegistrada = false;
-                    asteroides.destruidosPorProyectil++;
+                    if (recibirImpacto(asteroide)) {
+                        asteroides.destruidosPorProyectil++;
+                    }
                     break;
                 }
             }
@@ -100,19 +134,21 @@ public:
 
         for (int i = 0; i < Asteroides::MAX_ASTEROIDES; i++) {
             Asteroides::Asteroide &asteroide = asteroides.lista[i];
-            if (!asteroide.activo || asteroide.esperandoRespawn) continue;
+            if (!asteroide.activo || asteroide.esperandoRespawn ||
+                asteroide.transformando) continue;
 
-            if (colisionaConEscudo(escudo, asteroide)) {
-                asteroide.esperandoRespawn = true;
-                asteroide.temporizadorRespawn = Asteroides::DURACION_IMPACTO;
-                asteroides.destruidosPorEscudo++;
+            if (colisionaConEscudo(escudo, asteroides, asteroide)) {
+                if (recibirImpacto(asteroide)) {
+                    asteroides.destruidosPorEscudo++;
+                }
             }
         }
 
         bool hayContacto = false;
         for (int i = 0; i < Asteroides::MAX_ASTEROIDES; i++) {
             Asteroides::Asteroide &asteroide = asteroides.lista[i];
-            bool colision = asteroide.activo && !asteroide.esperandoRespawn && colisionaConEstacion(estacion, asteroide);
+            bool colision = asteroide.activo && !asteroide.esperandoRespawn &&
+                colisionaConEstacion(estacion, asteroides, asteroide);
             if (colision) {
                 hayContacto = true;
                 if (!asteroide.colisionEstacionRegistrada) {

@@ -1,58 +1,34 @@
 #include "raylib.h"
 #include "rasterizador.h"
+#include "HandmadeMath.h"
 #include <math.h>
 
 const int ANCHO = 800;
 const int ALTO = 600;
 
-struct Matriz3x3 {
-    float m[3][3];
+HMM_Mat3 CrearMatrizModelo(float tx, float ty, float rotacion,
+                           float sx, float sy) {
+    HMM_Mat3 T = HMM_M3D(1.0f);
+    T.Columns[2] = HMM_V3(tx, ty, 1.0f);
 
-    static Matriz3x3 Traslacion(float tx, float ty) {
-        return {{
-            { 1.0f, 0.0f, tx },
-            { 0.0f, 1.0f, ty },
-            { 0.0f, 0.0f, 1.0f }
-        }};
-    }
+    float c = HMM_CosF(rotacion);
+    float s = HMM_SinF(rotacion);
+    HMM_Mat3 R = HMM_M3D(1.0f);
+    R.Columns[0] = HMM_V3(c, s, 0.0f);
+    R.Columns[1] = HMM_V3(-s, c, 0.0f);
 
-    static Matriz3x3 Rotacion(float rad) {
-        float c = cosf(rad);
-        float s = sinf(rad);
-        return {{
-            {    c,   -s, 0.0f },
-            {    s,    c, 0.0f },
-            { 0.0f, 0.0f, 1.0f }
-        }};
-    }
+    HMM_Mat3 S = HMM_M3D(1.0f);
+    S.Columns[0] = HMM_V3(sx, 0.0f, 0.0f);
+    S.Columns[1] = HMM_V3(0.0f, sy, 0.0f);
 
-    static Matriz3x3 Escalado(float sx, float sy) {
-        return {{
-            {   sx, 0.0f, 0.0f },
-            { 0.0f,   sy, 0.0f },
-            { 0.0f, 0.0f, 1.0f }
-        }};
-    }
+    return HMM_MulM3(T, HMM_MulM3(R, S));
+}
 
-    static Matriz3x3 Multiplicar(const Matriz3x3 &a, const Matriz3x3 &b) {
-        Matriz3x3 res{};
-        for (int i = 0; i < 3; i++) {
-            for (int j = 0; j < 3; j++) {
-                res.m[i][j] = a.m[i][0] * b.m[0][j] +
-                              a.m[i][1] * b.m[1][j] +
-                              a.m[i][2] * b.m[2][j];
-            }
-        }
-        return res;
-    }
-
-    Vector2 TransformarPunto(Vector2 p) const {
-        return {
-            m[0][0] * p.x + m[0][1] * p.y + m[0][2],
-            m[1][0] * p.x + m[1][1] * p.y + m[1][2]
-        };
-    }
-};
+Vector2 TransformarPunto(const HMM_Mat3 &matriz, Vector2 punto) {
+    HMM_Vec3 transformado = HMM_MulM3V3(
+        matriz, HMM_V3(punto.x, punto.y, 1.0f));
+    return { transformado.X, transformado.Y };
+}
 
 class FondoEndor {
 private:
@@ -114,15 +90,13 @@ public:
             { uMin, vMax }
         };
 
-        Matriz3x3 T = Matriz3x3::Traslacion(ANCHO * 0.5f, ALTO * 0.5f);
-        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
-        Matriz3x3 S = Matriz3x3::Escalado(
+        HMM_Mat3 M = CrearMatrizModelo(
+            ANCHO * 0.5f, ALTO * 0.5f, 0.0f,
             static_cast<float>(ANCHO), static_cast<float>(ALTO));
-        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
 
         Vector2 vertices[4];
         for (int i = 0; i < 4; i++) {
-            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
+            vertices[i] = TransformarPunto(M, GEOMETRIA_BASE[i]);
         }
 
         rasterizador.AgregarPoligono(vertices, uvs, 4, 0.0f, &textura, WHITE, false);
@@ -257,14 +231,12 @@ public:
             { 0.0f, 1.0f }
         };
 
-        Matriz3x3 T = Matriz3x3::Traslacion(posicion.x, posicion.y);
-        Matriz3x3 R = Matriz3x3::Rotacion(rotacion);
-        Matriz3x3 S = Matriz3x3::Escalado(escala.x, escala.y);
-        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+        HMM_Mat3 M = CrearMatrizModelo(
+            posicion.x, posicion.y, rotacion, escala.x, escala.y);
 
         Vector2 vertices[VERTICES];
         for (int i = 0; i < VERTICES; i++) {
-            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
+            vertices[i] = TransformarPunto(M, GEOMETRIA_BASE[i]);
         }
 
         if (frames[frameActual].data != nullptr) {
@@ -390,15 +362,13 @@ public:
             if (!proyectil.activo) continue;
 
             float theta = atan2f(proyectil.direccion.y, proyectil.direccion.x) + PI;
-            Matriz3x3 T = Matriz3x3::Traslacion(
-                proyectil.posicion.x, proyectil.posicion.y);
-            Matriz3x3 R = Matriz3x3::Rotacion(theta);
-            Matriz3x3 S = Matriz3x3::Escalado(ANCHO_PROYECTIL, ALTO_PROYECTIL);
-            Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+            HMM_Mat3 M = CrearMatrizModelo(
+                proyectil.posicion.x, proyectil.posicion.y, theta,
+                ANCHO_PROYECTIL, ALTO_PROYECTIL);
 
             Vector2 vertices[4];
             for (int j = 0; j < 4; j++) {
-                vertices[j] = M.TransformarPunto(GEOMETRIA_BASE[j]);
+                vertices[j] = TransformarPunto(M, GEOMETRIA_BASE[j]);
             }
 
             rasterizador.AgregarPoligono(
@@ -505,16 +475,13 @@ private:
         float alto = textura->height * factorTextura;
         float centroX = nebulosa.x + anchoActual * 0.5f;
         float centroY = yCentrada + altoActual * 0.5f;
-        Matriz3x3 T = Matriz3x3::Traslacion(centroX, centroY);
-        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
-        Matriz3x3 S = Matriz3x3::Escalado(ancho, alto);
-        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+        HMM_Mat3 M = CrearMatrizModelo(centroX, centroY, 0.0f, ancho, alto);
 
         Vector2 vertices[4] = {
-            M.TransformarPunto(GEOMETRIA_BASE[0]),
-            M.TransformarPunto(GEOMETRIA_BASE[1]),
-            M.TransformarPunto(GEOMETRIA_BASE[2]),
-            M.TransformarPunto(GEOMETRIA_BASE[3])
+            TransformarPunto(M, GEOMETRIA_BASE[0]),
+            TransformarPunto(M, GEOMETRIA_BASE[1]),
+            TransformarPunto(M, GEOMETRIA_BASE[2]),
+            TransformarPunto(M, GEOMETRIA_BASE[3])
         };
         rasterizador.AgregarPoligono(
             vertices, UV_BASE, 4, nebulosa.z, textura, WHITE, false);
@@ -685,14 +652,11 @@ public:
         float centroX = destino.x + destino.width * 0.5f;
         float centroY = destino.y + destino.height * 0.5f;
 
-        Matriz3x3 T = Matriz3x3::Traslacion(centroX, centroY);
-        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
-        Matriz3x3 S = Matriz3x3::Escalado(ancho, alto);
-        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+        HMM_Mat3 M = CrearMatrizModelo(centroX, centroY, 0.0f, ancho, alto);
 
         Vector2 vertices[4];
         for (int i = 0; i < 4; i++) {
-            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
+            vertices[i] = TransformarPunto(M, GEOMETRIA_BASE[i]);
         }
 
         rasterizador.AgregarPoligono(
@@ -763,6 +727,10 @@ public:
         return impactos >= CANTIDAD_ESTADOS - 1;
     }
 
+    int GetImpactos() const {
+        return impactos;
+    }
+
     void AgregarPoligonos(Rasterizador &rasterizador) const {
         const Image &textura = estados[impactos];
         if (textura.data == nullptr) return;
@@ -784,14 +752,12 @@ public:
             static_cast<float>(ANCHO) - MARGEN - ANCHO_BARRA * 0.5f,
             MARGEN + ALTO_BARRA * 0.5f
         };
-        Matriz3x3 T = Matriz3x3::Traslacion(centro.x, centro.y);
-        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
-        Matriz3x3 S = Matriz3x3::Escalado(ANCHO_BARRA, ALTO_BARRA);
-        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
+        HMM_Mat3 M = CrearMatrizModelo(
+            centro.x, centro.y, 0.0f, ANCHO_BARRA, ALTO_BARRA);
 
         Vector2 vertices[4];
         for (int i = 0; i < 4; i++) {
-            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
+            vertices[i] = TransformarPunto(M, GEOMETRIA_BASE[i]);
         }
 
         rasterizador.AgregarPoligono(
@@ -814,11 +780,17 @@ private:
     struct Asteroide {
         bool activo;
         TipoFigura tipo;
+        bool esBattleDroid;
+        bool formaAbierta;
+        bool transformando;
         Vector2 posicion;
         Vector2 dir;
         float velocidad;
+        float rotacion;
+        float velocidadRotacion;
         float tamano; 
         float z;      
+        float temporizadorTransformacion;
         bool esperandoRespawn;
         float temporizadorRespawn;
         bool colisionEstacionRegistrada;
@@ -826,7 +798,9 @@ private:
 
     static constexpr int MAX_ASTEROIDES = 8;
     static constexpr int CANTIDAD_INICIAL = 4;
-    static constexpr float DURACION_IMPACTO = 0.8f;
+    static constexpr float DURACION_TRANSFORMACION = 0.25f;
+    static constexpr float DURACION_IMPACTO = 0.25f;
+    static constexpr int META_DESTRUCCIONES = 50;
 
     Asteroide lista[MAX_ASTEROIDES];
     float temporizadorSpawn;
@@ -835,9 +809,10 @@ private:
     int destruidosPorProyectil;
     int colisionesEstacion;
     Image spriteDroid;
-    Image spriteDestruido;
+    Image spriteDroidCompacto;
+    Image spriteTransformacionDroid;
     Image spriteBattleDroid;
-    Image spriteBattleDestruido;
+    Image spriteExplosion;
 
     Vector2 generarPosicionBorde(float margen) const {
         int borde = GetRandomValue(0, 3); 
@@ -871,15 +846,24 @@ private:
         a.colisionEstacionRegistrada = false;
         a.z = (GetRandomValue(0, 1) == 0) ? 7.0f : 15.0f;
         a.velocidad = static_cast<float>(GetRandomValue(50, 100));
+        a.esBattleDroid = a.velocidad > VELOCIDAD_BATTLE_DROID;
+        a.formaAbierta = false;
+        a.transformando = false;
+        a.temporizadorTransformacion = 0.0f;
+        a.rotacion = 0.0f;
+        a.velocidadRotacion = a.esBattleDroid
+            ? 0.0f
+            : (GetRandomValue(0, 1) == 0 ? -1.0f : 1.0f) * 4.0f * PI;
         a.posicion = generarPosicionBorde(a.tamano + 6.0f);
         a.dir = calcularDireccionHaciaCentro(a.posicion);
     }
 
     void cargarSprites() {
         spriteDroid = {};
-        spriteDestruido = {};
+        spriteDroidCompacto = {};
+        spriteTransformacionDroid = {};
         spriteBattleDroid = {};
-        spriteBattleDestruido = {};
+        spriteExplosion = {};
 
         Image hoja = LoadImage("sprites/Destroyer-Droid.png");
         if (hoja.data == nullptr) {
@@ -893,8 +877,10 @@ private:
         ImageFormat(&hoja, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
         Color fondo = GetImageColor(hoja, 0, 0);
         ImageColorReplace(&hoja, fondo, BLANK);
+        spriteDroidCompacto = ImageFromImage(hoja, { 19.0f, 11.0f, 42.0f, 45.0f });
+        spriteTransformacionDroid = ImageFromImage(
+            hoja, { 172.0f, 5.0f, 57.0f, 53.0f });
         spriteDroid = ImageFromImage(hoja, { 15.0f, 131.0f, ANCHO_FRAME_DROID, ALTO_FRAME_DROID });
-        spriteDestruido = ImageFromImage(hoja, { 18.0f, 506.0f, 92.0f, 50.0f });
         UnloadImage(hoja);
 
         Image hojaBattle = LoadImage("sprites/Battle Droid.png");
@@ -910,25 +896,91 @@ private:
         fondo = GetImageColor(hojaBattle, 0, 0);
         ImageColorReplace(&hojaBattle, fondo, BLANK);
         spriteBattleDroid = ImageFromImage(hojaBattle, { 10.0f, 6.0f, 34.0f, 58.0f });
-        spriteBattleDestruido = ImageFromImage(hojaBattle, { 472.0f, 702.0f, 145.0f, 36.0f });
         UnloadImage(hojaBattle);
+
+        Image hojaLeia = LoadImage("sprites/Princess Leia.png");
+        if (hojaLeia.data == nullptr) {
+            hojaLeia = LoadImage(
+                TextFormat("%ssprites/Princess Leia.png", GetApplicationDirectory()));
+        }
+        if (hojaLeia.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar Princess Leia.png para la explosion");
+            return;
+        }
+
+        ImageFormat(&hojaLeia, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        Color fondoLeia = GetImageColor(hojaLeia, 0, 0);
+        ImageColorReplace(&hojaLeia, fondoLeia, BLANK);
+        spriteExplosion = ImageFromImage(hojaLeia, { 32.0f, 52.0f, 33.0f, 30.0f });
+        UnloadImage(hojaLeia);
+        if (spriteExplosion.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo recortar la segunda explosion de Princess Leia.png");
+        }
     }
 
-    void agregarUno(const Asteroide &a, Rasterizador &rasterizador) const {
-        if (!a.activo) return;
+    const Image &texturaDe(const Asteroide &a) const {
+        if (a.esperandoRespawn) return spriteExplosion;
+        if (a.esBattleDroid) return spriteBattleDroid;
+        if (a.transformando) return spriteTransformacionDroid;
+        return a.formaAbierta ? spriteDroid : spriteDroidCompacto;
+    }
 
-        bool esBattleDroid = a.velocidad > VELOCIDAD_BATTLE_DROID;
-        const Image &textura = esBattleDroid
-            ? (a.esperandoRespawn ? spriteBattleDestruido : spriteBattleDroid)
-            : (a.esperandoRespawn ? spriteDestruido : spriteDroid);
-        if (textura.data == nullptr) return;
-
+    void obtenerVerticesTransformados(const Asteroide &a,
+                                      Vector2 vertices[VERTICES]) const {
         static constexpr Vector2 GEOMETRIA_BASE[VERTICES] = {
             { -0.5f, -0.5f },
             {  0.5f, -0.5f },
             {  0.5f,  0.5f },
             { -0.5f,  0.5f }
         };
+
+        const Image &textura = texturaDe(a);
+        float ancho = a.tamano;
+        float alto = a.tamano;
+        if (textura.data != nullptr && textura.width > 0 && textura.height > 0) {
+            float anchoMaximo = a.tamano * 4.0f;
+            float altoMaximo = a.tamano * 2.0f;
+            float factorTextura = fminf(
+                anchoMaximo / textura.width, altoMaximo / textura.height);
+            ancho = textura.width * factorTextura;
+            alto = textura.height * factorTextura;
+        }
+
+        float progreso = 1.0f;
+        if (a.transformando) {
+            progreso = 1.0f -
+                a.temporizadorTransformacion / DURACION_TRANSFORMACION;
+            if (progreso < 0.0f) progreso = 0.0f;
+            else if (progreso > 1.0f) progreso = 1.0f;
+            float escalaTransformacion = 1.0f + 0.08f * progreso;
+            ancho *= escalaTransformacion;
+            alto *= escalaTransformacion;
+        } else if (a.esperandoRespawn) {
+            progreso = 1.0f - a.temporizadorRespawn / DURACION_IMPACTO;
+            if (progreso < 0.0f) progreso = 0.0f;
+            else if (progreso > 1.0f) progreso = 1.0f;
+            float escalaExplosion = 1.0f + 0.12f * progreso;
+            ancho *= escalaExplosion;
+            alto *= escalaExplosion;
+        }
+
+        float rotacion = (!a.esBattleDroid && !a.formaAbierta &&
+                          !a.transformando && !a.esperandoRespawn)
+            ? a.rotacion
+            : 0.0f;
+        HMM_Mat3 M = CrearMatrizModelo(
+            a.posicion.x, a.posicion.y, rotacion, ancho, alto);
+        for (int i = 0; i < VERTICES; i++) {
+            vertices[i] = TransformarPunto(M, GEOMETRIA_BASE[i]);
+        }
+    }
+
+    void agregarUno(const Asteroide &a, Rasterizador &rasterizador) const {
+        if (!a.activo) return;
+
+        const Image &textura = texturaDe(a);
+        if (textura.data == nullptr) return;
+
         static constexpr Vector2 UV_BASE[VERTICES] = {
             { 0.0f, 0.0f },
             { 1.0f, 0.0f },
@@ -936,21 +988,8 @@ private:
             { 0.0f, 1.0f }
         };
 
-        float anchoMaximo = a.tamano * 4.0f;
-        float altoMaximo = a.tamano * 2.0f;
-        float factorTextura = fminf(
-            anchoMaximo / textura.width, altoMaximo / textura.height);
-        float ancho = textura.width * factorTextura;
-        float alto = textura.height * factorTextura;
-        Matriz3x3 T = Matriz3x3::Traslacion(a.posicion.x, a.posicion.y);
-        Matriz3x3 R = Matriz3x3::Rotacion(0.0f);
-        Matriz3x3 S = Matriz3x3::Escalado(ancho, alto);
-        Matriz3x3 M = Matriz3x3::Multiplicar(T, Matriz3x3::Multiplicar(R, S));
-
         Vector2 vertices[VERTICES];
-        for (int i = 0; i < VERTICES; i++) {
-            vertices[i] = M.TransformarPunto(GEOMETRIA_BASE[i]);
-        }
+        obtenerVerticesTransformados(a, vertices);
 
         rasterizador.AgregarPoligono(
             vertices, UV_BASE, VERTICES, a.z, &textura, WHITE, false);
@@ -968,6 +1007,12 @@ public:
         for (int i = 0; i < MAX_ASTEROIDES; i++) {
             lista[i].activo = false;
             lista[i].tamano = tamBase;
+            lista[i].esBattleDroid = false;
+            lista[i].formaAbierta = false;
+            lista[i].transformando = false;
+            lista[i].rotacion = 0.0f;
+            lista[i].velocidadRotacion = 0.0f;
+            lista[i].temporizadorTransformacion = 0.0f;
             lista[i].esperandoRespawn = false;
             lista[i].temporizadorRespawn = 0.0f;
             lista[i].colisionEstacionRegistrada = false;
@@ -987,14 +1032,17 @@ public:
         if (spriteDroid.data != nullptr) {
             UnloadImage(spriteDroid);
         }
-        if (spriteDestruido.data != nullptr) {
-            UnloadImage(spriteDestruido);
+        if (spriteDroidCompacto.data != nullptr) {
+            UnloadImage(spriteDroidCompacto);
+        }
+        if (spriteTransformacionDroid.data != nullptr) {
+            UnloadImage(spriteTransformacionDroid);
         }
         if (spriteBattleDroid.data != nullptr) {
             UnloadImage(spriteBattleDroid);
         }
-        if (spriteBattleDestruido.data != nullptr) {
-            UnloadImage(spriteBattleDestruido);
+        if (spriteExplosion.data != nullptr) {
+            UnloadImage(spriteExplosion);
         }
     }
 
@@ -1004,6 +1052,7 @@ public:
     int GetDestruidosPorEscudo() const { return destruidosPorEscudo; }
     int GetDestruidosPorProyectil() const { return destruidosPorProyectil; }
     int GetColisionesEstacion() const { return colisionesEstacion; }
+    int GetMetaDestrucciones() const { return META_DESTRUCCIONES; }
 
     void Actualizar(float dt) {
         temporizadorSpawn += dt;
@@ -1029,8 +1078,24 @@ public:
                 continue;
             }
 
+            if (lista[i].transformando) {
+                lista[i].temporizadorTransformacion -= dt;
+                if (lista[i].temporizadorTransformacion <= 0.0f) {
+                    lista[i].temporizadorTransformacion = 0.0f;
+                    lista[i].transformando = false;
+                }
+            }
+
             lista[i].posicion.x += lista[i].dir.x * lista[i].velocidad * dt;
             lista[i].posicion.y += lista[i].dir.y * lista[i].velocidad * dt;
+            if (!lista[i].formaAbierta && !lista[i].esBattleDroid) {
+                lista[i].rotacion += lista[i].velocidadRotacion * dt;
+                if (lista[i].rotacion > 2.0f * PI) {
+                    lista[i].rotacion -= 2.0f * PI;
+                } else if (lista[i].rotacion < -2.0f * PI) {
+                    lista[i].rotacion += 2.0f * PI;
+                }
+            }
 
             if (lista[i].posicion.x < -margenSalida || lista[i].posicion.x > ANCHO + margenSalida ||
                 lista[i].posicion.y < -margenSalida || lista[i].posicion.y > ALTO + margenSalida) {
