@@ -128,9 +128,39 @@ private:
         }
     }
 
+    static void registrarImpactosVader(Proyectiles &proyectiles, Vader &vader) {
+        if (vader.EstaDerrotado()) return;
+
+        Rectangle limites = vader.GetLimites();
+        for (int i = 0; i < Proyectiles::MAX_PROYECTILES; i++) {
+            Proyectiles::Proyectil &proyectil = proyectiles.lista[i];
+            if (!proyectil.activo) continue;
+
+            if (circuloContraAABB(
+                    proyectil.posicion, proyectiles.GetRadioColision(), limites)) {
+                proyectil.activo = false;
+                vader.RecibirImpacto();
+                limites = vader.GetLimites();
+            }
+        }
+    }
+
 public:
-    static void Actualizar(const EscudoOrbital &escudo, EstacionCentral &estacion, Proyectiles &proyectiles, Asteroides &asteroides, BarraDeVida &barraDeVida) {
+    static void Actualizar(const EscudoOrbital &escudo, EstacionCentral &estacion,
+                           Proyectiles &proyectiles, Asteroides &asteroides,
+                           BarraDeVida &barraDeVida, Vader &vader,
+                           bool faseVader) {
         registrarImpactosProyectiles(proyectiles, asteroides);
+        if (faseVader) {
+            registrarImpactosVader(proyectiles, vader);
+        }
+
+        bool contactoEscudoVader = faseVader &&
+            circuloContraAABB(
+                escudo.GetPosicion(), escudo.GetRadio(), vader.GetLimites());
+        if (vader.RegistrarContactoEscudo(contactoEscudoVader)) {
+            vader.RecibirImpacto();
+        }
 
         for (int i = 0; i < Asteroides::MAX_ASTEROIDES; i++) {
             Asteroides::Asteroide &asteroide = asteroides.lista[i];
@@ -161,6 +191,13 @@ public:
             }
         }
 
-        estacion.EstablecerContacto(hayContacto);
+        bool contactoVader = faseVader &&
+            aabbContraAABB(vader.GetLimites(), estacion.GetLimites());
+        if (vader.RegistrarContactoEstacion(contactoVader)) {
+            asteroides.colisionesEstacion++;
+            barraDeVida.RecibirImpacto();
+        }
+
+        estacion.EstablecerContacto(hayContacto || contactoVader);
     }
 };

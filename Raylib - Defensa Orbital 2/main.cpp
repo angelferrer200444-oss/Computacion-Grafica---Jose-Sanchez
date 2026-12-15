@@ -28,22 +28,30 @@ int main() {
         EscudoOrbital escudo;
         Proyectiles proyectiles;
         Asteroides asteroide;
+        Vader vader;
+        bool faseVader = false;
         bool reiniciarPartida = false;
 
         while (!WindowShouldClose() && !reiniciarPartida) {
             int metaDestrucciones = asteroide.GetMetaDestrucciones();
-            bool victoria =
+            bool victoriaInicial =
                 asteroide.GetDestruidosPorEscudo() +
                 asteroide.GetDestruidosPorProyectil() >= metaDestrucciones;
-            bool derrota = barraDeVida.EstaDerrotado() && !victoria;
-            bool partidaTerminada = victoria || derrota;
+            bool derrota = barraDeVida.EstaDerrotado() &&
+                (!victoriaInicial || faseVader);
 
-            if (partidaTerminada && IsKeyPressed(KEY_R)) {
+            if ((victoriaInicial || derrota) && IsKeyPressed(KEY_R)) {
                 reiniciarPartida = true;
                 continue;
             }
+            if (victoriaInicial && !faseVader && IsKeyPressed(KEY_V)) {
+                faseVader = true;
+            }
 
-            if (!partidaTerminada) {
+            bool victoriaVader = faseVader && vader.EstaDerrotado();
+            bool partidaTerminada = derrota || victoriaVader;
+
+            if (!partidaTerminada && (!victoriaInicial || faseVader)) {
                 if (IsKeyPressed(KEY_O)) {
                     rasterizador.CiclarModoOrdenamiento();
                 }
@@ -53,24 +61,35 @@ int main() {
                 asteroide.Actualizar(dt);
                 escudo.Actualizar(dt);
                 proyectiles.Actualizar(dt);
+                if (faseVader) {
+                    vader.Actualizar(dt);
+                }
                 if (IsKeyPressed(KEY_SPACE)) {
                     proyectiles.Disparar(escudo);
                 }
                 SistemaColisiones::Actualizar(
-                    escudo, estacion, proyectiles, asteroide, barraDeVida);
+                    escudo, estacion, proyectiles, asteroide, barraDeVida,
+                    vader, faseVader);
             }
 
-            victoria =
+            victoriaInicial =
                 asteroide.GetDestruidosPorEscudo() +
                 asteroide.GetDestruidosPorProyectil() >= metaDestrucciones;
-            derrota = barraDeVida.EstaDerrotado() && !victoria;
-            partidaTerminada = victoria || derrota;
+            derrota = barraDeVida.EstaDerrotado() &&
+                (!victoriaInicial || faseVader);
+            victoriaVader = faseVader && vader.EstaDerrotado();
+            bool mostrarVictoria = victoriaVader ||
+                (victoriaInicial && !faseVader);
+            partidaTerminada = derrota || victoriaVader;
 
             ImageClearBackground(&canvas, BLACK);
             rasterizador.IniciarFrame();
             fondo.AgregarPoligonos(rasterizador);
             nebulosa.AgregarPoligonos(rasterizador);
             asteroide.AgregarPoligonos(rasterizador);
+            if (faseVader) {
+                vader.AgregarPoligonos(rasterizador);
+            }
             estacion.AgregarPoligonos(rasterizador);
             escudo.AgregarPoligonos(rasterizador);
             proyectiles.AgregarPoligonos(rasterizador);
@@ -100,14 +119,22 @@ int main() {
             DrawText(TextFormat("Impactos en la estacion: %d/3",
                                  barraDeVida.GetImpactos()),
                      10, 58, 20, ORANGE);
-            DrawText(TextFormat("Pixeles evaluados: %d", rasterizador.GetPixelesEvaluados()), 10, 82, 20, SKYBLUE);
-            DrawText(TextFormat("Pixeles escritos: %d", rasterizador.GetPixelesEscritos()), 10, 106, 20, LIME);
-            DrawText(TextFormat("Orden: %s ", rasterizador.GetNombreModoOrdenamiento()), 10, 130, 20, rasterizador.GetColorModoOrdenamiento());
-            DrawText(TextFormat("Ahorro de escritura: %.1f%%", ahorroEscritura), 10, 154, 20, PINK);
-            if (partidaTerminada) {
+            DrawText(TextFormat("Colisiones con la estacion: %d",
+                                 asteroide.GetColisionesEstacion()),
+                     10, 82, 20, ORANGE);
+            if (faseVader) {
+                DrawText(TextFormat("Impactos contra Vader: %d/15",
+                                     vader.GetImpactos()),
+                         10, 106, 20, RED);
+            }
+            DrawText(TextFormat("Pixeles evaluados: %d", rasterizador.GetPixelesEvaluados()), 10, 130, 20, SKYBLUE);
+            DrawText(TextFormat("Pixeles escritos: %d", rasterizador.GetPixelesEscritos()), 10, 154, 20, LIME);
+            DrawText(TextFormat("Orden: %s ", rasterizador.GetNombreModoOrdenamiento()), 10, 178, 20, rasterizador.GetColorModoOrdenamiento());
+            DrawText(TextFormat("Ahorro de escritura: %.1f%%", ahorroEscritura), 10, 202, 20, PINK);
+            if (partidaTerminada || (victoriaInicial && !faseVader)) {
                 DrawRectangle(0, 0, ANCHO, ALTO, Fade(BLACK, 0.7f));
-                const char *mensaje = victoria ? "victoria" : "DERRoTA";
-                const char *simbolo = victoria ? "$" : "#";
+                const char *mensaje = mostrarVictoria ? "victoria" : "DERRoTA";
+                const char *simbolo = mostrarVictoria ? "$" : "#";
                 if (fuenteDerrotaCargada) {
                     float tamanoTitulo = 96.0f;
                     float tamanoSimbolo = 128.0f;
@@ -143,7 +170,10 @@ int main() {
                     DrawText(mensaje, (ANCHO - anchoTitulo) / 2, inicioY, tamanoTitulo, YELLOW);
                     DrawText(simbolo, (ANCHO - anchoSimbolo) / 2, inicioY + tamanoTitulo + espacio, tamanoSimbolo, YELLOW);
                 }
-                const char *mensajeReintentar = "Presiona R para volver a intentar";
+                const char *mensajeReintentar =
+                    victoriaInicial && !faseVader
+                    ? "R: reintentar    V: combatir con Darth Vader"
+                    : "Presiona R para volver a intentar";
                 int tamanoReintentar = 20;
                 int anchoReintentar = MeasureText(mensajeReintentar, tamanoReintentar);
                 DrawText(mensajeReintentar, (ANCHO - anchoReintentar) / 2, ALTO - 42, tamanoReintentar, RAYWHITE);

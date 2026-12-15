@@ -1112,3 +1112,270 @@ public:
 
     friend class SistemaColisiones;
 };
+
+class Vader {
+private:
+    static constexpr float DURACION_GOLPE = 0.25f;
+    static constexpr float ESCALA_EXPANSION_MUERTE = 0.12f;
+    static constexpr float VELOCIDAD = 12.0f;
+    static constexpr float ANCHO_MAXIMO = 84.0f;
+    static constexpr float ALTO_MAXIMO = 132.0f;
+    static constexpr float PROFUNDIDAD = 18.0f;
+
+    enum class Estado {
+        INTACTO,
+        DANADO_1,
+        DANADO_2,
+        ANIMANDO_GOLPE,
+        ANIMANDO_MUERTE,
+        DERROTADO
+    };
+
+    Image fotogramaInicial;
+    Image fotogramaDanado1;
+    Image fotogramaAnimacionGolpe;
+    Image fotogramaDanado2;
+    Image fotogramaDorado;
+    Estado estado;
+    int impactos;
+    float temporizador;
+    Vector2 posicion;
+    Vector2 direccion;
+    float ancho;
+    float alto;
+    bool colisionEstacionRegistrada;
+    bool colisionEscudoRegistrada;
+
+    float factorExpansionMuerte() const {
+        float progreso = 0.0f;
+        if (estado == Estado::ANIMANDO_MUERTE) {
+            progreso = temporizador / DURACION_GOLPE;
+        } else if (estado == Estado::DERROTADO) {
+            progreso = 1.0f;
+        }
+        if (progreso < 0.0f) progreso = 0.0f;
+        else if (progreso > 1.0f) progreso = 1.0f;
+        return 1.0f + ESCALA_EXPANSION_MUERTE * progreso;
+    }
+
+    void establecerDimensiones(const Image &imagen) {
+        if (imagen.data == nullptr || imagen.width <= 0 || imagen.height <= 0) {
+            ancho = ANCHO_MAXIMO;
+            alto = ALTO_MAXIMO;
+            return;
+        }
+        float factor = fminf(
+            ANCHO_MAXIMO / static_cast<float>(imagen.width),
+            ALTO_MAXIMO / static_cast<float>(imagen.height));
+        ancho = imagen.width * factor;
+        alto = imagen.height * factor;
+    }
+
+    const Image &fotogramaActual() const {
+        switch (estado) {
+            case Estado::INTACTO: return fotogramaInicial;
+            case Estado::DANADO_1: return fotogramaDanado1;
+            case Estado::DANADO_2: return fotogramaDanado2;
+            case Estado::ANIMANDO_GOLPE: return fotogramaAnimacionGolpe;
+            case Estado::ANIMANDO_MUERTE: return fotogramaDorado;
+            case Estado::DERROTADO: return fotogramaDorado;
+        }
+        return fotogramaInicial;
+    }
+
+    Rectangle obtenerLimites() const {
+        float escala = factorExpansionMuerte();
+        float anchoActual = ancho * escala;
+        float altoActual = alto * escala;
+        return {
+            posicion.x - anchoActual * 0.5f,
+            posicion.y - altoActual * 0.5f,
+            anchoActual,
+            altoActual
+        };
+    }
+
+    void cargarSprites() {
+        fotogramaInicial = {};
+        fotogramaDanado1 = {};
+        fotogramaAnimacionGolpe = {};
+        fotogramaDanado2 = {};
+        fotogramaDorado = {};
+
+        Image hoja = LoadImage(
+            "sprites/SNES_Super_Star_Wars_The_Empire_Strikes_Back_Bosses_Darth_Vader.png");
+        if (hoja.data == nullptr) {
+            hoja = LoadImage(TextFormat(
+                "%ssprites/SNES_Super_Star_Wars_The_Empire_Strikes_Back_Bosses_Darth_Vader.png",
+                GetApplicationDirectory()));
+        }
+        if (hoja.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudo cargar la hoja de sprites de Darth Vader");
+            return;
+        }
+
+        ImageFormat(&hoja, PIXELFORMAT_UNCOMPRESSED_R8G8B8A8);
+        Color fondo = GetImageColor(hoja, 0, 0);
+        ImageColorReplace(&hoja, fondo, BLANK);
+        fotogramaInicial = ImageFromImage(hoja, { 52.0f, 7.0f, 34.0f, 64.0f });
+        fotogramaDanado1 = ImageFromImage(hoja, { 238.0f, 7.0f, 50.0f, 65.0f });
+        fotogramaAnimacionGolpe = ImageFromImage(hoja, { 288.0f, 5.0f, 42.0f, 67.0f });
+        fotogramaDanado2 = ImageFromImage(hoja, { 330.0f, 5.0f, 51.0f, 68.0f });
+
+        fotogramaDorado = ImageFromImage(hoja, { 408.0f, 658.0f, 84.0f, 66.0f });
+        UnloadImage(hoja);
+
+        establecerDimensiones(fotogramaInicial);
+        if (fotogramaInicial.data == nullptr || fotogramaDanado1.data == nullptr ||
+            fotogramaAnimacionGolpe.data == nullptr || fotogramaDanado2.data == nullptr ||
+            fotogramaDorado.data == nullptr) {
+            TraceLog(LOG_ERROR, "No se pudieron recortar los fotogramas de Darth Vader");
+        }
+    }
+
+public:
+    Vader()
+        : estado(Estado::INTACTO),
+          impactos(0),
+          temporizador(0.0f),
+          posicion({ 0.0f, 0.0f }),
+          direccion({ 0.0f, 0.0f }),
+          ancho(ANCHO_MAXIMO),
+          alto(ALTO_MAXIMO),
+          colisionEstacionRegistrada(false),
+          colisionEscudoRegistrada(false) {
+        int borde = GetRandomValue(0, 3);
+        switch (borde) {
+            case 0:
+                posicion = { -ANCHO_MAXIMO, static_cast<float>(GetRandomValue(0, ALTO)) };
+                break;
+            case 1:
+                posicion = { ANCHO + ANCHO_MAXIMO, static_cast<float>(GetRandomValue(0, ALTO)) };
+                break;
+            case 2:
+                posicion = { static_cast<float>(GetRandomValue(0, ANCHO)), -ALTO_MAXIMO };
+                break;
+            default:
+                posicion = { static_cast<float>(GetRandomValue(0, ANCHO)), ALTO + ALTO_MAXIMO };
+                break;
+        }
+        float dx = ANCHO * 0.5f - posicion.x;
+        float dy = ALTO * 0.5f - posicion.y;
+        float longitud = sqrtf(dx * dx + dy * dy);
+        direccion = longitud > 0.0f
+            ? Vector2{ dx / longitud, dy / longitud }
+            : Vector2{ 1.0f, 0.0f };
+        cargarSprites();
+    }
+
+    ~Vader() {
+        if (fotogramaInicial.data != nullptr) UnloadImage(fotogramaInicial);
+        if (fotogramaDanado1.data != nullptr) UnloadImage(fotogramaDanado1);
+        if (fotogramaAnimacionGolpe.data != nullptr) UnloadImage(fotogramaAnimacionGolpe);
+        if (fotogramaDanado2.data != nullptr) UnloadImage(fotogramaDanado2);
+        if (fotogramaDorado.data != nullptr) UnloadImage(fotogramaDorado);
+    }
+
+    Vader(const Vader &) = delete;
+    Vader &operator=(const Vader &) = delete;
+
+    int GetImpactos() const { return impactos; }
+    bool EstaDerrotado() const { return estado == Estado::DERROTADO; }
+    Rectangle GetLimites() const { return obtenerLimites(); }
+
+    bool RegistrarContactoEstacion(bool contacto) {
+        if (!contacto) {
+            colisionEstacionRegistrada = false;
+            return false;
+        }
+        if (colisionEstacionRegistrada) return false;
+        colisionEstacionRegistrada = true;
+        return true;
+    }
+
+    bool RegistrarContactoEscudo(bool contacto) {
+        if (!contacto) {
+            colisionEscudoRegistrada = false;
+            return false;
+        }
+        if (colisionEscudoRegistrada) return false;
+        if (estado == Estado::ANIMANDO_GOLPE ||
+            estado == Estado::ANIMANDO_MUERTE ||
+            estado == Estado::DERROTADO) {
+            return false;
+        }
+        colisionEscudoRegistrada = true;
+        return true;
+    }
+
+    bool RecibirImpacto() {
+        if (estado == Estado::ANIMANDO_GOLPE ||
+            estado == Estado::ANIMANDO_MUERTE ||
+            estado == Estado::DERROTADO) {
+            return false;
+        }
+
+        impactos++;
+        if (impactos >= 15) {
+            estado = Estado::ANIMANDO_MUERTE;
+            temporizador = 0.0f;
+        } else if (impactos == 1) {
+            estado = Estado::DANADO_1;
+        } else {
+            estado = Estado::ANIMANDO_GOLPE;
+            temporizador = DURACION_GOLPE;
+        }
+        establecerDimensiones(fotogramaActual());
+        return true;
+    }
+
+    void Actualizar(float dt) {
+        if (estado == Estado::DERROTADO) return;
+        posicion.x += direccion.x * VELOCIDAD * dt;
+        posicion.y += direccion.y * VELOCIDAD * dt;
+
+        if (estado == Estado::ANIMANDO_GOLPE) {
+            temporizador -= dt;
+            if (temporizador <= 0.0f) {
+                estado = (impactos % 2 == 0)
+                    ? Estado::DANADO_2
+                    : Estado::DANADO_1;
+                establecerDimensiones(fotogramaActual());
+            }
+        } else if (estado == Estado::ANIMANDO_MUERTE) {
+            temporizador += dt;
+            if (temporizador >= DURACION_GOLPE) {
+                estado = Estado::DERROTADO;
+            }
+        }
+    }
+
+    void AgregarPoligonos(Rasterizador &rasterizador) const {
+        const Image &textura = fotogramaActual();
+        if (textura.data == nullptr) return;
+
+        static constexpr Vector2 GEOMETRIA_BASE[4] = {
+            { -0.5f, -0.5f },
+            {  0.5f, -0.5f },
+            {  0.5f,  0.5f },
+            { -0.5f,  0.5f }
+        };
+        static constexpr Vector2 UV_BASE[4] = {
+            { 0.0f, 0.0f },
+            { 1.0f, 0.0f },
+            { 1.0f, 1.0f },
+            { 0.0f, 1.0f }
+        };
+
+        float escalaMuerte = factorExpansionMuerte();
+        HMM_Mat3 M = CrearMatrizModelo(
+            posicion.x, posicion.y, 0.0f,
+            ancho * escalaMuerte, alto * escalaMuerte);
+        Vector2 vertices[4];
+        for (int i = 0; i < 4; i++) {
+            vertices[i] = TransformarPunto(M, GEOMETRIA_BASE[i]);
+        }
+        rasterizador.AgregarPoligono(
+            vertices, UV_BASE, 4, PROFUNDIDAD, &textura, WHITE, false);
+    }
+};
