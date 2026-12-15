@@ -6,8 +6,7 @@
 const int ANCHO = 800;
 const int ALTO = 600;
 
-HMM_Mat3 CrearMatrizModelo(float tx, float ty, float rotacion,
-                           float sx, float sy) {
+HMM_Mat3 CrearMatrizModelo(float tx, float ty, float rotacion, float sx, float sy) {
     HMM_Mat3 T = HMM_M3D(1.0f);
     T.Columns[2] = HMM_V3(tx, ty, 1.0f);
 
@@ -25,8 +24,7 @@ HMM_Mat3 CrearMatrizModelo(float tx, float ty, float rotacion,
 }
 
 Vector2 TransformarPunto(const HMM_Mat3 &matriz, Vector2 punto) {
-    HMM_Vec3 transformado = HMM_MulM3V3(
-        matriz, HMM_V3(punto.x, punto.y, 1.0f));
+    HMM_Vec3 transformado = HMM_MulM3V3(matriz, HMM_V3(punto.x, punto.y, 1.0f));
     return { transformado.X, transformado.Y };
 }
 
@@ -231,8 +229,7 @@ public:
             { 0.0f, 1.0f }
         };
 
-        HMM_Mat3 M = CrearMatrizModelo(
-            posicion.x, posicion.y, rotacion, escala.x, escala.y);
+        HMM_Mat3 M = CrearMatrizModelo(posicion.x, posicion.y, rotacion, escala.x, escala.y);
 
         Vector2 vertices[VERTICES];
         for (int i = 0; i < VERTICES; i++) {
@@ -240,8 +237,7 @@ public:
         }
 
         if (frames[frameActual].data != nullptr) {
-            rasterizador.AgregarPoligono(
-                vertices, UV_BASE, VERTICES, z, &frames[frameActual], color, false);
+            rasterizador.AgregarPoligono(vertices, UV_BASE, VERTICES, z, &frames[frameActual], color, false);
         } else {
             rasterizador.AgregarPoligono(vertices, VERTICES, z, GREEN);
         }
@@ -362,21 +358,19 @@ public:
             if (!proyectil.activo) continue;
 
             float theta = atan2f(proyectil.direccion.y, proyectil.direccion.x) + PI;
-            HMM_Mat3 M = CrearMatrizModelo(
-                proyectil.posicion.x, proyectil.posicion.y, theta,
-                ANCHO_PROYECTIL, ALTO_PROYECTIL);
+            HMM_Mat3 M = CrearMatrizModelo(proyectil.posicion.x, proyectil.posicion.y, theta, ANCHO_PROYECTIL, ALTO_PROYECTIL);
 
             Vector2 vertices[4];
             for (int j = 0; j < 4; j++) {
                 vertices[j] = TransformarPunto(M, GEOMETRIA_BASE[j]);
             }
 
-            rasterizador.AgregarPoligono(
-                vertices, UV_BASE, 4, PROFUNDIDAD, &textura, WHITE, false);
+            rasterizador.AgregarPoligono(vertices, UV_BASE, 4, PROFUNDIDAD, &textura, WHITE, false);
         }
     }
 
     friend class SistemaColisiones;
+    // friend class DepuradorColisiones; // Descomentar para activar la depuracion de hitboxes.
 };
 
 class Nebulosas {
@@ -488,18 +482,15 @@ private:
     }
 
 public:
-    Nebulosas(float anchoRect = 170.0f, float altoRect = 260.0f, float velocidad = 120.0f,
-              Color colIzq = PURPLE, Color colDer = SKYBLUE) {
+    Nebulosas(float anchoRect = 170.0f, float altoRect = 260.0f, float velocidad = 120.0f, Color colIzq = PURPLE, Color colDer = SKYBLUE) {
         texturaR2 = {};
         texturaBB8 = {};
         izq = { 20.0f, 0.0f, anchoRect, altoRect, -1.0f, velocidad, 2.0f, colIzq };
-        der = { static_cast<float>(ANCHO) - anchoRect - 20.0f, 0.0f,
-                anchoRect, altoRect, 1.0f, velocidad, 5.0f, colDer };
+        der = { static_cast<float>(ANCHO) - anchoRect - 20.0f, 0.0f, anchoRect, altoRect, 1.0f, velocidad, 5.0f, colDer };
 
         Image hojaR2 = LoadImage("sprites/r2.png");
         if (hojaR2.data == nullptr) {
-            hojaR2 = LoadImage(
-                TextFormat("%ssprites/r2.png", GetApplicationDirectory()));
+            hojaR2 = LoadImage(TextFormat("%ssprites/r2.png", GetApplicationDirectory()));
         }
         if (hojaR2.data == nullptr) {
             TraceLog(LOG_ERROR, "No se pudo cargar sprites/r2.png");
@@ -645,8 +636,7 @@ public:
             return;
         }
 
-        float factor = fminf(
-            destino.width / textura.width, destino.height / textura.height);
+        float factor = fminf(destino.width / textura.width, destino.height / textura.height);
         float ancho = textura.width * factor;
         float alto = textura.height * factor;
         float centroX = destino.x + destino.width * 0.5f;
@@ -925,8 +915,7 @@ private:
         return a.formaAbierta ? spriteDroid : spriteDroidCompacto;
     }
 
-    void obtenerVerticesTransformados(const Asteroide &a,
-                                      Vector2 vertices[VERTICES]) const {
+    void obtenerVerticesTransformados(const Asteroide &a, Vector2 vertices[VERTICES]) const {
         static constexpr Vector2 GEOMETRIA_BASE[VERTICES] = {
             { -0.5f, -0.5f },
             {  0.5f, -0.5f },
@@ -964,12 +953,10 @@ private:
             alto *= escalaExplosion;
         }
 
-        float rotacion = (!a.esBattleDroid && !a.formaAbierta &&
-                          !a.transformando && !a.esperandoRespawn)
+        float rotacion = (!a.esBattleDroid && !a.formaAbierta && !a.transformando && !a.esperandoRespawn)
             ? a.rotacion
             : 0.0f;
-        HMM_Mat3 M = CrearMatrizModelo(
-            a.posicion.x, a.posicion.y, rotacion, ancho, alto);
+        HMM_Mat3 M = CrearMatrizModelo(a.posicion.x, a.posicion.y, rotacion, ancho, alto);
         for (int i = 0; i < VERTICES; i++) {
             vertices[i] = TransformarPunto(M, GEOMETRIA_BASE[i]);
         }
@@ -1097,8 +1084,7 @@ public:
                 }
             }
 
-            if (lista[i].posicion.x < -margenSalida || lista[i].posicion.x > ANCHO + margenSalida ||
-                lista[i].posicion.y < -margenSalida || lista[i].posicion.y > ALTO + margenSalida) {
+            if (lista[i].posicion.x < -margenSalida || lista[i].posicion.x > ANCHO + margenSalida || lista[i].posicion.y < -margenSalida || lista[i].posicion.y > ALTO + margenSalida) {
                 reaparecer(lista[i]);
             }
         }
@@ -1111,6 +1097,7 @@ public:
     }
 
     friend class SistemaColisiones;
+    // friend class DepuradorColisiones; // Descomentar para activar la depuracion de hitboxes.
 };
 
 class Vader {
@@ -1205,9 +1192,7 @@ private:
         Image hoja = LoadImage(
             "sprites/SNES_Super_Star_Wars_The_Empire_Strikes_Back_Bosses_Darth_Vader.png");
         if (hoja.data == nullptr) {
-            hoja = LoadImage(TextFormat(
-                "%ssprites/SNES_Super_Star_Wars_The_Empire_Strikes_Back_Bosses_Darth_Vader.png",
-                GetApplicationDirectory()));
+            hoja = LoadImage(TextFormat("%ssprites/SNES_Super_Star_Wars_The_Empire_Strikes_Back_Bosses_Darth_Vader.png", GetApplicationDirectory()));
         }
         if (hoja.data == nullptr) {
             TraceLog(LOG_ERROR, "No se pudo cargar la hoja de sprites de Darth Vader");
@@ -1226,9 +1211,7 @@ private:
         UnloadImage(hoja);
 
         establecerDimensiones(fotogramaInicial);
-        if (fotogramaInicial.data == nullptr || fotogramaDanado1.data == nullptr ||
-            fotogramaAnimacionGolpe.data == nullptr || fotogramaDanado2.data == nullptr ||
-            fotogramaDorado.data == nullptr) {
+        if (fotogramaInicial.data == nullptr || fotogramaDanado1.data == nullptr || fotogramaAnimacionGolpe.data == nullptr || fotogramaDanado2.data == nullptr || fotogramaDorado.data == nullptr) {
             TraceLog(LOG_ERROR, "No se pudieron recortar los fotogramas de Darth Vader");
         }
     }
@@ -1299,9 +1282,7 @@ public:
             return false;
         }
         if (colisionEscudoRegistrada) return false;
-        if (estado == Estado::ANIMANDO_GOLPE ||
-            estado == Estado::ANIMANDO_MUERTE ||
-            estado == Estado::DERROTADO) {
+        if (estado == Estado::ANIMANDO_GOLPE || estado == Estado::ANIMANDO_MUERTE || estado == Estado::DERROTADO) {
             return false;
         }
         colisionEscudoRegistrada = true;
@@ -1309,9 +1290,7 @@ public:
     }
 
     bool RecibirImpacto() {
-        if (estado == Estado::ANIMANDO_GOLPE ||
-            estado == Estado::ANIMANDO_MUERTE ||
-            estado == Estado::DERROTADO) {
+        if (estado == Estado::ANIMANDO_GOLPE || estado == Estado::ANIMANDO_MUERTE || estado == Estado::DERROTADO) {
             return false;
         }
 
@@ -1368,14 +1347,11 @@ public:
         };
 
         float escalaMuerte = factorExpansionMuerte();
-        HMM_Mat3 M = CrearMatrizModelo(
-            posicion.x, posicion.y, 0.0f,
-            ancho * escalaMuerte, alto * escalaMuerte);
+        HMM_Mat3 M = CrearMatrizModelo(posicion.x, posicion.y, 0.0f, ancho * escalaMuerte, alto * escalaMuerte);
         Vector2 vertices[4];
         for (int i = 0; i < 4; i++) {
             vertices[i] = TransformarPunto(M, GEOMETRIA_BASE[i]);
         }
-        rasterizador.AgregarPoligono(
-            vertices, UV_BASE, 4, PROFUNDIDAD, &textura, WHITE, false);
+        rasterizador.AgregarPoligono(vertices, UV_BASE, 4, PROFUNDIDAD, &textura, WHITE, false);
     }
 };

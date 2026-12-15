@@ -48,8 +48,7 @@ private:
 
     struct NodoPoligono { PoligonoPendiente poligono; NodoPoligono *siguiente;
 
-        NodoPoligono(const Vector2 vertices[], const Vector2 uvs[], int cantidad, float z,
-                     Color color, const Image *textura, bool conContorno)
+        NodoPoligono(const Vector2 vertices[], const Vector2 uvs[], int cantidad, float z, Color color, const Image *textura, bool conContorno)
             : poligono(vertices, uvs, cantidad, z, color, textura, conContorno),
               siguiente(nullptr) {}
     };
@@ -112,8 +111,7 @@ private:
         }
     }
 
-    void escribirPixelAntialias(Image &canvas, int x, int y, float z,
-                                Color color, float cobertura) {
+    void escribirPixelAntialias(Image &canvas, int x, int y, float z, Color color, float cobertura) {
         if (x < 0 || x >= canvas.width || y < 0 || y >= canvas.height) return;
         if (cobertura <= 0.0f) return;
         if (cobertura > 1.0f) cobertura = 1.0f;
@@ -139,10 +137,7 @@ private:
         lineaWu(inicio.x, inicio.y, fin.x, fin.y, puntos, cantidad);
 
         for (int i = 0; i < cantidad; i++) {
-            escribirPixelAntialias(canvas,
-                                   static_cast<int>(puntos[i].x),
-                                   static_cast<int>(puntos[i].y),
-                                   z, color, puntos[i].alpha);
+            escribirPixelAntialias(canvas, static_cast<int>(puntos[i].x), static_cast<int>(puntos[i].y), z, color, puntos[i].alpha);
         }
     }
 
@@ -178,14 +173,12 @@ private:
     }
 
     void rellenarPoligono(Image &canvas, const PoligonoPendiente &poligono) {
-        rellenarScanline(canvas, poligono.vertices, poligono.cantidadVertices,
-                         poligono.z, poligono.color, poligono.uvs, poligono.textura);
+        rellenarScanline(canvas, poligono.vertices, poligono.cantidadVertices, poligono.z, poligono.color, poligono.uvs, poligono.textura);
     }
 
     void dibujarContorno(Image &canvas, const PoligonoPendiente &poligono) {
         if (!poligono.conContorno) return;
-        trazarContorno(canvas, poligono.vertices, poligono.cantidadVertices,
-                       poligono.z + 0.001f, WHITE);
+        trazarContorno(canvas, poligono.vertices, poligono.cantidadVertices, poligono.z + 0.001f, WHITE);
     }
 
 public:
@@ -219,8 +212,7 @@ public:
         AgregarPoligono(vertices, nullptr, cantidad, z, nullptr, color, conContorno);
     }
 
-    void AgregarPoligono(const Vector2 vertices[], const Vector2 uvs[], int cantidad, float z,
-                         const Image *textura, Color tinte = WHITE, bool conContorno = false) {
+    void AgregarPoligono(const Vector2 vertices[], const Vector2 uvs[], int cantidad, float z, const Image *textura, Color tinte = WHITE, bool conContorno = false) {
         if (cantidad < 3) return;
         NodoPoligono *nuevo = new NodoPoligono(vertices, uvs, cantidad, z, tinte, textura, conContorno);
         if (ultimo == nullptr) {
@@ -278,13 +270,11 @@ public:
         return WHITE;
     }
 
-    void rellenarScanline(Image &canvas, const Vector2 vertices[], int cantidad, float z, Color color,
-                          const Vector2 uvs[] = nullptr, const Image *textura = nullptr)
+    void rellenarScanline(Image &canvas, const Vector2 vertices[], int cantidad, float z, Color color, const Vector2 uvs[] = nullptr, const Image *textura = nullptr)
     {
         if (cantidad < 3) return;
 
-        bool tieneTextura = (textura != nullptr && textura->data != nullptr &&
-                             textura->width > 0 && textura->height > 0 && uvs != nullptr);
+        bool tieneTextura = (textura != nullptr && textura->data != nullptr && textura->width > 0 && textura->height > 0 && uvs != nullptr);
 
         float minimoY = vertices[0].y;
         float maximoY = vertices[0].y;
@@ -352,8 +342,7 @@ public:
         delete[] intersecciones;
     }
 
-    void trazarContorno(Image &canvas, const Vector2 vertices[], int cantidad,
-                        float z, Color color) {
+    void trazarContorno(Image &canvas, const Vector2 vertices[], int cantidad, float z, Color color) {
         if (cantidad < 2) return;
 
         for (int i = 0; i < cantidad; i++) {

@@ -1,5 +1,6 @@
 #include "raylib.h"
 #include "colisiones.h"
+// #include "depurador_colisiones.h" // Descomentar para activar la depuracion de hitboxes.
 
 int main() {
     InitWindow(ANCHO, ALTO, "STAR WARS - DEFENSA ORBITAL 2");
@@ -7,8 +8,7 @@ int main() {
 
     Font fuenteDerrota = LoadFontEx("sprites/tipografia/Starjedi.ttf", 64, nullptr, 0);
     if (fuenteDerrota.texture.id == 0) {
-        fuenteDerrota = LoadFontEx(
-            TextFormat("%ssprites/tipografia/Starjedi.ttf", GetApplicationDirectory()), 64, nullptr, 0);
+        fuenteDerrota = LoadFontEx(TextFormat("%ssprites/tipografia/Starjedi.ttf", GetApplicationDirectory()), 64, nullptr, 0);
     }
     bool fuenteDerrotaCargada = fuenteDerrota.texture.id != 0;
     if (!fuenteDerrotaCargada) {
@@ -31,6 +31,7 @@ int main() {
         Vader vader;
         bool faseVader = false;
         bool reiniciarPartida = false;
+        // bool mostrarCajasColision = true; // Descomentar para activar la depuracion de hitboxes.
 
         while (!WindowShouldClose() && !reiniciarPartida) {
             int metaDestrucciones = asteroide.GetMetaDestrucciones();
@@ -47,6 +48,9 @@ int main() {
             if (victoriaInicial && !faseVader && IsKeyPressed(KEY_V)) {
                 faseVader = true;
             }
+            // if (IsKeyPressed(KEY_F3)) {
+            //     mostrarCajasColision = !mostrarCajasColision;
+            // }
 
             bool victoriaVader = faseVader && vader.EstaDerrotado();
             bool partidaTerminada = derrota || victoriaVader;
@@ -67,9 +71,7 @@ int main() {
                 if (IsKeyPressed(KEY_SPACE)) {
                     proyectiles.Disparar(escudo);
                 }
-                SistemaColisiones::Actualizar(
-                    escudo, estacion, proyectiles, asteroide, barraDeVida,
-                    vader, faseVader);
+                SistemaColisiones::Actualizar(escudo, estacion, proyectiles, asteroide, barraDeVida, vader, faseVader);
             }
 
             victoriaInicial =
@@ -110,27 +112,20 @@ int main() {
 
             BeginDrawing();
             DrawTexture(textura, 0, 0, WHITE);
-            DrawText(TextFormat("Droides destruidos por el speeder: %d/%d",
-                                 destruidosPorSpeeder, objetivoRestanteSpeeder),
-                     10, 10, 20, GOLD);
-            DrawText(TextFormat("Droides destruidos por proyectiles: %d/%d",
-                                 destruidosPorProyectil, objetivoRestanteProyectiles),
-                     10, 34, 20, SKYBLUE);
-            DrawText(TextFormat("Impactos en la estacion: %d/3",
-                                 barraDeVida.GetImpactos()),
-                     10, 58, 20, ORANGE);
-            DrawText(TextFormat("Colisiones con la estacion: %d",
-                                 asteroide.GetColisionesEstacion()),
-                     10, 82, 20, ORANGE);
+            // if (mostrarCajasColision) {
+            //     DepuradorColisiones::Dibujar(escudo, estacion, proyectiles, asteroide, vader, faseVader);
+            // }
+            DrawText(TextFormat("Droides destruidos por el speeder: %d/%d", destruidosPorSpeeder, objetivoRestanteSpeeder), 10, 10, 20, GOLD);
+            DrawText(TextFormat("Droides destruidos por proyectiles: %d/%d", destruidosPorProyectil, objetivoRestanteProyectiles), 10, 34, 20, SKYBLUE);
+            DrawText(TextFormat("Impactos en la estacion: %d/3", barraDeVida.GetImpactos()), 10, 58, 20, ORANGE);
             if (faseVader) {
-                DrawText(TextFormat("Impactos contra Vader: %d/15",
-                                     vader.GetImpactos()),
-                         10, 106, 20, RED);
+                DrawText(TextFormat("Impactos contra Vader: %d/15", vader.GetImpactos()), 10, 82, 20, RED);
             }
-            DrawText(TextFormat("Pixeles evaluados: %d", rasterizador.GetPixelesEvaluados()), 10, 130, 20, SKYBLUE);
-            DrawText(TextFormat("Pixeles escritos: %d", rasterizador.GetPixelesEscritos()), 10, 154, 20, LIME);
-            DrawText(TextFormat("Orden: %s ", rasterizador.GetNombreModoOrdenamiento()), 10, 178, 20, rasterizador.GetColorModoOrdenamiento());
-            DrawText(TextFormat("Ahorro de escritura: %.1f%%", ahorroEscritura), 10, 202, 20, PINK);
+            DrawText(TextFormat("Pixeles evaluados: %d", rasterizador.GetPixelesEvaluados()), 10, 106, 20, SKYBLUE);
+            DrawText(TextFormat("Pixeles escritos: %d", rasterizador.GetPixelesEscritos()), 10, 130, 20, LIME);
+            DrawText(TextFormat("Orden: %s ", rasterizador.GetNombreModoOrdenamiento()), 10, 154, 20, rasterizador.GetColorModoOrdenamiento());
+            DrawText(TextFormat("Ahorro de escritura: %.1f%%", ahorroEscritura), 10, 178, 20, PINK);
+            // DrawText(TextFormat("Hitboxes: %s (F3)", mostrarCajasColision ? "ON" : "OFF"), 10, 202, 18, WHITE);
             if (partidaTerminada || (victoriaInicial && !faseVader)) {
                 DrawRectangle(0, 0, ANCHO, ALTO, Fade(BLACK, 0.7f));
                 const char *mensaje = mostrarVictoria ? "victoria" : "DERRoTA";
